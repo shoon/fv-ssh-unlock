@@ -40,8 +40,55 @@ type Device struct {
 	CredentialSource string `json:"credential_source,omitempty"`
 	CredentialRef    string `json:"credential_ref,omitempty"`
 	SuccessMessage   string `json:"success_message,omitempty"`
-	MACAddress       string `json:"mac_address,omitempty"`
-	AutoUnlock       bool   `json:"auto_unlock,omitempty"`
+	// MACAddress holds one or more comma-separated link-layer addresses. They
+	// are only hints for finding a Mac whose IP address changed; a host is never
+	// trusted because its MAC address matches.
+	MACAddress string `json:"mac_address,omitempty"`
+	// LocateCIDR is an IPv4 range that may be swept, without credentials, for
+	// an SSH server presenting this device's pinned host key when the
+	// configured host no longer answers with it.
+	LocateCIDR string `json:"locate_cidr,omitempty"`
+	AutoUnlock bool   `json:"auto_unlock,omitempty"`
+}
+
+// MaxLocateAddresses bounds the IPv4 range a device may ask to be swept.
+const MaxLocateAddresses = 4096
+
+// MACAddresses parses the comma-separated MAC address hints.
+func (d Device) MACAddresses() ([]net.HardwareAddr, error) {
+	if d.MACAddress == "" {
+		return nil, nil
+	}
+	var out []net.HardwareAddr
+	for _, field := range strings.Split(d.MACAddress, ",") {
+		mac, err := net.ParseMAC(strings.TrimSpace(field))
+		if err != nil {
+			return nil, fmt.Errorf("invalid MAC address %q", strings.TrimSpace(field))
+		}
+		out = append(out, mac)
+	}
+	return out, nil
+}
+
+// LocateEnabled reports whether the device has any hint that lets a client
+// look for it at an address other than the configured host.
+func (d Device) LocateEnabled() bool {
+	return d.MACAddress != "" || d.LocateCIDR != ""
+}
+
+// ParseLocateCIDR validates an IPv4 range for credential-free locating.
+func ParseLocateCIDR(value string) (netip.Prefix, error) {
+	prefix, err := netip.ParsePrefix(strings.TrimSpace(value))
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("invalid locate CIDR %q: %w", value, err)
+	}
+	if !prefix.Addr().Is4() {
+		return netip.Prefix{}, fmt.Errorf("locate CIDR %q is not IPv4", value)
+	}
+	if 1<<(32-prefix.Bits()) > MaxLocateAddresses {
+		return netip.Prefix{}, fmt.Errorf("locate CIDR %q contains more than %d addresses", value, MaxLocateAddresses)
+	}
+	return prefix.Masked(), nil
 }
 
 // Store manages a JSON file of devices. The in-process mutex orders goroutines
@@ -296,11 +343,19 @@ func ValidateDevice(d Device) error {
 		return fmt.Errorf("success message is invalid or too long")
 	}
 	if d.MACAddress != "" {
-		if err := validatePlain("MAC address", d.MACAddress, 64); err != nil {
+		if err := validatePlain("MAC address", d.MACAddress, 512); err != nil {
 			return err
 		}
-		if _, err := net.ParseMAC(d.MACAddress); err != nil {
-			return fmt.Errorf("invalid MAC address")
+		if _, err := d.MACAddresses(); err != nil {
+			return err
+		}
+	}
+	if d.LocateCIDR != "" {
+		if err := validatePlain("locate CIDR", d.LocateCIDR, 64); err != nil {
+			return err
+		}
+		if _, err := ParseLocateCIDR(d.LocateCIDR); err != nil {
+			return err
 		}
 	}
 	return nil

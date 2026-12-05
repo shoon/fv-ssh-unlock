@@ -4,6 +4,23 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `unlock` and `status` can find a Mac whose address changed. A target with
+  MAC address hints (`config add --mac`) or a locate range
+  (`config add --locate-cidr`) is searched for by its pinned SSH host key when
+  the configured host does not present it: first at ARP entries matching a MAC
+  hint, then across the range, with a second probe of addresses that missed
+  the first pass. The password is still sent only to a server holding the
+  target's pinned key, and no key is enrolled for the new address.
+- `locate` reports where configured targets currently answer, without
+  credentials.
+
+### Fixed
+
+- The previously unused `mac_address` field now accepts a comma-separated list
+  and is used as a locate hint.
+
 ## [0.2.0] - 2026-10-31
 
 First stable release of the 0.2.0 series: the daemon, TUI, candidate inbox,
