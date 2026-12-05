@@ -244,6 +244,11 @@ ARP table and probe addresses whose MAC address matches a hint, then sweep the
 followed by a second probe of every address that gained an ARP entry but did
 not answer, because a Wi-Fi Mac in power save can miss the first probe.
 
+MAC hints depend on the client's ARP table. macOS was observed to return an
+empty table to a client started by some parent processes, such as a Python
+automation runner, while TCP connections still worked. Configure a locate CIDR
+as well when the client runs unattended.
+
 Only the pinned host key identifies the Mac. A matching MAC address, name, or
 ARP entry never authorizes anything: ARP can be spoofed, and a Mac using a
 private Wi-Fi address can present a different MAC address in pre-boot. The

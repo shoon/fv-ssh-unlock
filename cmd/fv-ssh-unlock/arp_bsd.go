@@ -16,10 +16,11 @@ import (
 )
 
 // readARPTable returns the client's current IPv4 neighbor table from the
-// routing socket, the same source arp(8) reads. A missing or unreadable table
-// only removes MAC hints; it never fails an operation. The routing socket is
-// used instead of running arp(8), whose output was observed to be empty when
-// launched from some parent processes on macOS.
+// routing socket, the same source arp(8) reads, without starting a process.
+// A missing or unreadable table only removes MAC hints; it never fails an
+// operation. macOS can return an empty table to some processes (observed for
+// a client started by a Python parent, which arp(8) shares), so a locate CIDR
+// remains the dependable fallback.
 func readARPTable(context.Context) ([]arpEntry, error) {
 	rib, err := route.FetchRIB(syscall.AF_INET, route.RIBType(syscall.NET_RT_FLAGS), syscall.RTF_LLINFO)
 	if err != nil {
