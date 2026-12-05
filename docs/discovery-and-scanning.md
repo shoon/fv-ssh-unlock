@@ -230,7 +230,7 @@ target hints for finding it again:
 
 ```bash
 fv-ssh-unlock config add lab-mac --host lab-mac.local --user unlockuser \
-  --mac 66:4d:4f:10:dc:6d --mac 14:98:77:61:03:3d \
+  --mac 00:00:5e:00:53:01 --mac 00:00:5e:00:53:02 \
   --locate-cidr 192.168.1.0/24
 ```
 
@@ -258,11 +258,11 @@ at MAC-matched addresses. Use `locate` to check the result without unlocking:
 fv-ssh-unlock locate --all
 ```
 
-Enroll the key while the Mac is booted, as described above. On the tested
-macOS 26 systems the pre-boot server presents the same host keys as normal
-macOS. The pre-boot copies are stored under
-`/System/Volumes/Preboot/<UUID>/var/db/sshd/`, so they can be compared on the
-booted Mac:
+Enroll the key while the Mac is booted, as described above. macOS keeps the
+public keys that the pre-boot server uses under
+`/System/Volumes/Preboot/<UUID>/var/db/sshd/`. On a Mac mini checked for this
+guide they were identical to `/etc/ssh/ssh_host_*_key.pub`. Compare them on
+the booted Mac before relying on a key pinned while booted:
 
 ```bash
 sudo sh -c 'for f in /System/Volumes/Preboot/*/var/db/sshd/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done'

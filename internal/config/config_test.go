@@ -583,8 +583,8 @@ func TestLocateHintsValidation(t *testing.T) {
 	}
 
 	valid := base
-	valid.MACAddress = "66:4d:4f:10:dc:6d,14-98-77-61-03-3d"
-	valid.LocateCIDR = "192.168.110.0/24"
+	valid.MACAddress = "00:00:5e:00:53:01,00-00-5e-00-53-02"
+	valid.LocateCIDR = "192.0.2.0/24"
 	if err := ValidateDevice(valid); err != nil {
 		t.Fatalf("valid locate hints rejected: %v", err)
 	}
@@ -592,17 +592,17 @@ func TestLocateHintsValidation(t *testing.T) {
 		t.Fatal("device with hints reported locate disabled")
 	}
 	macs, err := valid.MACAddresses()
-	if err != nil || len(macs) != 2 || macs[1].String() != "14:98:77:61:03:3d" {
+	if err != nil || len(macs) != 2 || macs[1].String() != "00:00:5e:00:53:02" {
 		t.Fatalf("MACAddresses() = %v, %v", macs, err)
 	}
 
 	for _, mutate := range []func(*Device){
-		func(d *Device) { d.MACAddress = "66:4d:4f:10:dc:6d,not-a-mac" },
-		func(d *Device) { d.MACAddress = "66:4d:4f:10:dc:6d," },
+		func(d *Device) { d.MACAddress = "00:00:5e:00:53:01,not-a-mac" },
+		func(d *Device) { d.MACAddress = "00:00:5e:00:53:01," },
 		func(d *Device) { d.LocateCIDR = "2001:db8::/120" },
 		func(d *Device) { d.LocateCIDR = "10.0.0.0/8" },
-		func(d *Device) { d.LocateCIDR = "192.168.110.0" },
-		func(d *Device) { d.LocateCIDR = " 192.168.110.0/24" },
+		func(d *Device) { d.LocateCIDR = "192.0.2.0" },
+		func(d *Device) { d.LocateCIDR = " 192.0.2.0/24" },
 	} {
 		device := valid
 		mutate(&device)
@@ -611,8 +611,8 @@ func TestLocateHintsValidation(t *testing.T) {
 		}
 	}
 
-	prefix, err := ParseLocateCIDR("192.168.110.77/20")
-	if err != nil || prefix.String() != "192.168.96.0/20" {
+	prefix, err := ParseLocateCIDR("192.0.2.77/20")
+	if err != nil || prefix.String() != "192.0.0.0/20" {
 		t.Fatalf("ParseLocateCIDR(/20) = %v, %v", prefix, err)
 	}
 }

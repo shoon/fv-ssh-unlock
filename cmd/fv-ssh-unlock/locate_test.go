@@ -29,22 +29,22 @@ import (
 func TestParseARPTableFormats(t *testing.T) {
 	text := strings.Join([]string{
 		// macOS/BSD arp -an drops leading zeros and lists one entry per interface.
-		"? (192.168.110.1) at 58:d8:12:61:3:aa on en0 ifscope [ethernet]",
-		"? (192.168.110.85) at 66:4d:4f:10:dc:6d on en1 ifscope [ethernet]",
-		"? (192.168.110.11) at (incomplete) on en1 ifscope [ethernet]",
+		"? (192.0.2.1) at 0:0:5e:0:53:a on en0 ifscope [ethernet]",
+		"? (192.0.2.85) at 00:00:5e:00:53:01 on en1 ifscope [ethernet]",
+		"? (192.0.2.11) at (incomplete) on en1 ifscope [ethernet]",
 		// Linux /proc/net/arp, including an incomplete all-zero entry.
 		"IP address       HW type     Flags       HW address            Mask     Device",
-		"192.168.110.87   0x1         0x2         7e:23:ff:51:e8:96     *        eth0",
-		"192.168.110.99   0x1         0x0         00:00:00:00:00:00     *        eth0",
+		"192.0.2.87   0x1         0x2         00:00:5e:00:53:03     *        eth0",
+		"192.0.2.99   0x1         0x0         00:00:00:00:00:00     *        eth0",
 		// Windows arp -a.
-		"  192.168.110.32        9a-70-b2-a1-11-f9     dynamic",
+		"  192.0.2.32        00-00-5e-00-53-04     dynamic",
 	}, "\n")
 	entries := parseARPTable(text)
 	want := map[string]string{
-		"192.168.110.1":  "58:d8:12:61:03:aa",
-		"192.168.110.85": "66:4d:4f:10:dc:6d",
-		"192.168.110.87": "7e:23:ff:51:e8:96",
-		"192.168.110.32": "9a:70:b2:a1:11:f9",
+		"192.0.2.1":  "00:00:5e:00:53:0a",
+		"192.0.2.85": "00:00:5e:00:53:01",
+		"192.0.2.87": "00:00:5e:00:53:03",
+		"192.0.2.32": "00:00:5e:00:53:04",
 	}
 	if len(entries) != len(want) {
 		t.Fatalf("parsed %d entries, want %d: %v", len(entries), len(want), entries)
@@ -138,7 +138,7 @@ func testLocator(path string, network *fakeNetwork) *locator {
 func TestLocateFindsMovedDeviceOnlyByPinnedKey(t *testing.T) {
 	path := privateKnownHostsTestPath(t)
 	device := config.Device{Name: "mini", Host: "mini.local", User: "user", Port: 22,
-		MACAddress: "66:4d:4f:10:dc:6d", LocateCIDR: "192.0.2.0/28"}
+		MACAddress: "00:00:5e:00:53:01", LocateCIDR: "192.0.2.0/28"}
 	_, pinned := pinKey(t, path, deviceEndpoint(device))
 
 	tests := map[string]struct {
@@ -153,14 +153,14 @@ func TestLocateFindsMovedDeviceOnlyByPinnedKey(t *testing.T) {
 		"MAC hint leads to new address": {
 			network: &fakeNetwork{
 				keys: map[string]string{"192.0.2.9:22": pinned},
-				arp:  []arpEntry{{addr: netip.MustParseAddr("192.0.2.9"), mac: mustMAC(t, "66:4d:4f:10:dc:6d")}},
+				arp:  []arpEntry{{addr: netip.MustParseAddr("192.0.2.9"), mac: mustMAC(t, "00:00:5e:00:53:01")}},
 			},
 			endpoint: "192.0.2.9:22", via: "MAC",
 		},
 		"MAC hint presenting another key is not trusted": {
 			network: &fakeNetwork{
 				keys: map[string]string{"192.0.2.9:22": "SHA256:impostor", "192.0.2.4:22": pinned},
-				arp:  []arpEntry{{addr: netip.MustParseAddr("192.0.2.9"), mac: mustMAC(t, "66:4d:4f:10:dc:6d")}},
+				arp:  []arpEntry{{addr: netip.MustParseAddr("192.0.2.9"), mac: mustMAC(t, "00:00:5e:00:53:01")}},
 			},
 			endpoint: "192.0.2.4:22", via: "sweep",
 		},
@@ -193,11 +193,11 @@ func TestLocateFindsMovedDeviceOnlyByPinnedKey(t *testing.T) {
 func TestLocateReportsUnpinnedKeysAndMissingPins(t *testing.T) {
 	path := privateKnownHostsTestPath(t)
 	device := config.Device{Name: "mini", Host: "mini.local", User: "user", Port: 22,
-		MACAddress: "66:4d:4f:10:dc:6d", LocateCIDR: "192.0.2.0/29"}
+		MACAddress: "00:00:5e:00:53:01", LocateCIDR: "192.0.2.0/29"}
 
 	network := &fakeNetwork{
 		keys: map[string]string{"192.0.2.3:22": "SHA256:preboot-or-impostor"},
-		arp:  []arpEntry{{addr: netip.MustParseAddr("192.0.2.3"), mac: mustMAC(t, "66:4d:4f:10:dc:6d")}},
+		arp:  []arpEntry{{addr: netip.MustParseAddr("192.0.2.3"), mac: mustMAC(t, "00:00:5e:00:53:01")}},
 	}
 	if _, err := testLocator(path, network).locate(t.Context(), device); !errors.Is(err, errNoPinnedHostKey) {
 		t.Fatalf("locate without a pinned key = %v, want errNoPinnedHostKey", err)
@@ -213,7 +213,7 @@ func TestLocateReportsUnpinnedKeysAndMissingPins(t *testing.T) {
 		t.Fatalf("locate = %v, want notLocatedError", err)
 	}
 	message := err.Error()
-	for _, want := range []string{"configured host mini.local:22", "MAC 66:4d:4f:10:dc:6d", "sweep of 192.0.2.0/29", "SHA256:preboot-or-impostor"} {
+	for _, want := range []string{"configured host mini.local:22", "MAC 00:00:5e:00:53:01", "sweep of 192.0.2.0/29", "SHA256:preboot-or-impostor"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("error %q does not mention %q", message, want)
 		}
@@ -329,12 +329,12 @@ func TestLocatingClientUnlocksMovedDeviceAgainstItsPinnedIdentity(t *testing.T) 
 	path := privateKnownHostsTestPath(t)
 	// The configured name no longer resolves, as a .local name does not at the
 	// FileVault screen. The MAC hint leads to the server's current address.
-	device := config.Device{Name: "mini", Host: "mini.invalid", User: "user", Port: server.port, MACAddress: "66:4d:4f:10:dc:6d"}
+	device := config.Device{Name: "mini", Host: "mini.invalid", User: "user", Port: server.port, MACAddress: "00:00:5e:00:53:01"}
 	line := knownhosts.Line([]string{knownhosts.Normalize(deviceEndpoint(device))}, server.hostKey) + "\n"
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	client, out := locatingTestClient(t, path, device, arpEntry{addr: server.addr, mac: mustMAC(t, "66:4d:4f:10:dc:6d")})
+	client, out := locatingTestClient(t, path, device, arpEntry{addr: server.addr, mac: mustMAC(t, "00:00:5e:00:53:01")})
 
 	status, _, err := client.AnalyzePrompt(t.Context(), deviceEndpoint(device), device.User, "correct-horse", defaultSuccessMessage)
 	if err != nil || status != fvcore.StatusUnlocked {
@@ -355,11 +355,11 @@ func TestLocatingClientUnlocksMovedDeviceAgainstItsPinnedIdentity(t *testing.T) 
 func TestLocatingClientNeverSendsPasswordToUnpinnedHost(t *testing.T) {
 	impostor := startFileVaultTestServer(t)
 	path := privateKnownHostsTestPath(t)
-	device := config.Device{Name: "mini", Host: "mini.invalid", User: "user", Port: impostor.port, MACAddress: "66:4d:4f:10:dc:6d"}
+	device := config.Device{Name: "mini", Host: "mini.invalid", User: "user", Port: impostor.port, MACAddress: "00:00:5e:00:53:01"}
 	// The pinned key belongs to the real Mac, not to the server at the hinted
 	// address, even though its MAC address matches.
 	pinKey(t, path, deviceEndpoint(device))
-	client, _ := locatingTestClient(t, path, device, arpEntry{addr: impostor.addr, mac: mustMAC(t, "66:4d:4f:10:dc:6d")})
+	client, _ := locatingTestClient(t, path, device, arpEntry{addr: impostor.addr, mac: mustMAC(t, "00:00:5e:00:53:01")})
 
 	status, _, err := client.AnalyzePrompt(t.Context(), deviceEndpoint(device), device.User, "correct-horse", defaultSuccessMessage)
 	var notFound *notLocatedError
@@ -410,6 +410,26 @@ func TestLocateCommandValidatesArguments(t *testing.T) {
 		cmd.SetErr(&bytes.Buffer{})
 		if err := cmd.Execute(); err == nil {
 			t.Errorf("locate %v succeeded", args)
+		}
+	}
+}
+
+func TestRunLocateReportsEachDevice(t *testing.T) {
+	path := privateKnownHostsTestPath(t)
+	found := config.Device{Name: "found", Host: "found.local", User: "user", Port: 22}
+	missing := config.Device{Name: "missing", Host: "missing.local", User: "user", Port: 22}
+	_, pinned := pinKey(t, path, deviceEndpoint(found))
+	pinKey(t, path, deviceEndpoint(missing))
+	loc := testLocator(path, &fakeNetwork{keys: map[string]string{"found.local:22": pinned}})
+
+	var out bytes.Buffer
+	err := runLocate(t.Context(), &out, loc, []config.Device{found, missing})
+	if err == nil || !strings.Contains(err.Error(), "1 of 2") {
+		t.Fatalf("runLocate error = %v", err)
+	}
+	for _, want := range []string{"found: found.local:22 via configured host", "missing: not found"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output %q does not contain %q", out.String(), want)
 		}
 	}
 }

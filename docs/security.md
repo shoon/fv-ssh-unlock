@@ -154,6 +154,16 @@ the target before removing the old entry and enrolling the replacement.
 An unexpected changed key can also indicate DHCP reassignment, DNS poisoning,
 or a man-in-the-middle attempt.
 
+For a target with MAC address hints or a locate CIDR, `unlock` and `status`
+check the key with a password-free probe before connecting. A configured
+address that presents a different key is treated as "not here": nothing is
+sent to it, the search continues, and if the pinned key is not found anywhere
+the attempt fails as retryable rather than as a host-key error. The key seen
+there is listed in the error. Each search that reaches the CIDR sweep makes one
+unauthenticated SSH connection, as user `fv-ssh-probe`, to every SSH server in
+that range, and those servers may log it as a failed login. See
+[Locate a Mac whose address changed](discovery-and-scanning.md#locate-a-mac-whose-address-changed).
+
 > [!CAUTION]
 > `--insecure-host-key` disables server identity verification. A network
 > attacker could imitate the FileVault prompt and receive the password. Use it
