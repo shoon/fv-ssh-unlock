@@ -144,6 +144,8 @@ func main() {
 			credentialFile, _ := cmd.Flags().GetString("credential-file")
 			allowUnsafeStorage, _ := cmd.Flags().GetBool("allow-unsafe-credential-storage")
 			autoUnlock, _ := cmd.Flags().GetBool("auto-unlock")
+			macHints, _ := cmd.Flags().GetStringSlice("mac")
+			locateCIDR, _ := cmd.Flags().GetString("locate-cidr")
 
 			if user == "" {
 				return fmt.Errorf("--user flag is required")
@@ -211,6 +213,8 @@ func main() {
 				Cred:             cred,
 				CredentialSource: credentials.ProviderRuntime,
 				SuccessMessage:   successMsg,
+				MACAddress:       strings.Join(macHints, ","),
+				LocateCIDR:       locateCIDR,
 			}
 			if err := config.ValidateDevice(preflight); err != nil {
 				return err
@@ -306,6 +310,8 @@ func main() {
 				CredentialSource: credentialSource,
 				CredentialRef:    credentialRef,
 				SuccessMessage:   successMsg,
+				MACAddress:       strings.Join(macHints, ","),
+				LocateCIDR:       locateCIDR,
 				AutoUnlock:       autoUnlock,
 			}
 			if err := config.ValidateDevice(d); err != nil {
@@ -334,6 +340,8 @@ func main() {
 	addCmd.Flags().String("credential-source", "auto", "Credential source: auto, runtime, keyring, or file")
 	addCmd.Flags().String("credential-file", "", "Absolute path or systemd:<name> reference for an externally managed credential file")
 	addCmd.Flags().Bool("allow-unsafe-credential-storage", false, "Allow an unverified plaintext credential file for this command only")
+	addCmd.Flags().StringSlice("mac", nil, "MAC address the Mac may use on the network, as a hint for finding it after its address changes (repeatable)")
+	addCmd.Flags().String("locate-cidr", "", "IPv4 range to sweep, without credentials, for the device's pinned host key when the host does not answer with it")
 	addCmd.Flags().Bool("auto-unlock", false, "Allow the persistent daemon to unlock this device after conclusively detecting FileVault pre-boot")
 
 	removeCmd := &cobra.Command{
@@ -488,6 +496,12 @@ func main() {
 			fmt.Printf("Endpoint: %s\n", terminalSafeInline(deviceEndpoint(*d)))
 			fmt.Printf("SSH user: %s\n", terminalSafeInline(d.User))
 			fmt.Printf("Credential: %s\n", credentialSourceLabel(*d))
+			if d.MACAddress != "" {
+				fmt.Printf("MAC address hints: %s\n", terminalSafeInline(d.MACAddress))
+			}
+			if d.LocateCIDR != "" {
+				fmt.Printf("Locate CIDR: %s\n", terminalSafeInline(d.LocateCIDR))
+			}
 			fmt.Printf("Automatic unlock: %t\n", d.AutoUnlock)
 			return nil
 		},
@@ -545,7 +559,11 @@ func main() {
 			if noVerify, _ := cmd.Flags().GetBool("no-verify"); noVerify {
 				verifyWindow = 0
 			}
-			client, err := newSSHClient(verbose, insecure, false, identityFiles, defaultDialTimeout)
+			baseClient, err := newSSHClient(verbose, insecure, false, identityFiles, defaultDialTimeout)
+			if err != nil {
+				return err
+			}
+			client, err := locatingClientFor(cmd, baseClient, devicesToUnlock)
 			if err != nil {
 				return err
 			}
@@ -640,6 +658,7 @@ func main() {
 	unlockCmd.Flags().Duration("verify-timeout", 5*time.Minute, "How long to wait after unlocking for the device to boot and answer SSH normally")
 	unlockCmd.Flags().Bool("no-verify", false, "Skip post-unlock verification (report success as soon as the unlock is accepted)")
 	unlockCmd.Flags().Bool("allow-unsafe-credential-storage", false, "Allow reading an unverified plaintext credential file for this command only")
+	unlockCmd.Flags().Duration("locate-timeout", defaultLocateTimeout, "Per-address timeout when locating a device by its MAC address or locate CIDR")
 
 	statusCmd := &cobra.Command{
 		Use:   "status [name...]",
@@ -686,13 +705,21 @@ func main() {
 			if err != nil {
 				return err
 			}
+			var checker fvcore.StatusChecker = client
+			if !acceptNew {
+				// Enrollment must talk to the configured endpoint itself.
+				checker, err = locatingClientFor(cmd, client, targets)
+				if err != nil {
+					return err
+				}
+			}
 			ctx := cmd.Context()
 			var indeterminateDevices []string
 			var failedDevices []string
 			reports := make([]statusReport, 0, len(targets))
 			for _, d := range targets {
 				hostWithPort := deviceEndpoint(d)
-				st, _, perr := fvcore.CheckStatus(ctx, client, hostWithPort, d.User, 15*time.Second)
+				st, _, perr := fvcore.CheckStatus(ctx, checker, hostWithPort, d.User, 15*time.Second)
 				report := statusReport{Name: d.Name, Endpoint: hostWithPort, CheckedAt: time.Now().UTC()}
 				switch {
 				case st == fvcore.StatusLocked:
@@ -768,8 +795,9 @@ func main() {
 	statusCmd.Flags().StringSlice("identity", nil, "Private key used to prove normal macOS is booted (repeatable; defaults to standard ~/.ssh identities)")
 	statusCmd.Flags().Bool("require-known", false, "Exit unsuccessfully if any reachable device remains indeterminate")
 	statusCmd.Flags().Bool("json", false, "Emit a stable machine-readable JSON report")
+	statusCmd.Flags().Duration("locate-timeout", defaultLocateTimeout, "Per-address timeout when locating a device by its MAC address or locate CIDR")
 
-	rootCmd.AddCommand(cfgCmd, unlockCmd, statusCmd, newCredentialsCommand(), newDiscoverCommand(), newScanCommand(), newDaemonCommand(), newTUICommand(), newHealthcheckCommand())
+	rootCmd.AddCommand(cfgCmd, unlockCmd, statusCmd, newCredentialsCommand(), newDiscoverCommand(), newScanCommand(), newLocateCommand(), newDaemonCommand(), newTUICommand(), newHealthcheckCommand())
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", terminalSafeInline(err.Error()))
