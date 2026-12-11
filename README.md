@@ -12,7 +12,7 @@
   <a href="https://github.com/shoon/fv-ssh-unlock/actions/workflows/ci.yml"><img src="https://github.com/shoon/fv-ssh-unlock/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-2ea44f" alt="v0.2.0 release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/shoon/fv-ssh-unlock" alt="Apache 2.0 license"></a>
-  <img src="https://img.shields.io/badge/Go-1.26.11-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.11 or newer">
+  <img src="https://img.shields.io/badge/Go-1.26.12-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.12 or newer">
   <img src="https://img.shields.io/badge/target-macOS%2026%2B-111111" alt="Targets macOS 26 or newer">
   <a href="https://github.com/sponsors/shoon"><img src="https://img.shields.io/badge/Sponsor-shoon-EA4AAA?logo=githubsponsors&amp;logoColor=white" alt="Sponsor shoon on GitHub"></a>
 </p>
