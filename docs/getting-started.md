@@ -31,7 +31,7 @@ Mac available for FileVault-over-SSH recovery.
 | SSH service | Remote Login enabled before restart. |
 | Network | A pre-boot-compatible connection between the client and target. |
 | Client operating system | macOS, Linux, or Windows. |
-| Source build only | Go 1.26.10 or newer. Release archives do not require Go. |
+| Source build only | Go 1.26.12 or newer. Release archives do not require Go. |
 
 Pre-boot networking is more restricted than normal macOS networking. Wired
 Ethernet is preferred. Apple documents previously joined open or WPA2-Personal
@@ -62,8 +62,8 @@ native Linux package availability, and the stable-only WinGet plan.
 
 ### Release archive
 
-Download the `v0.2.0` archive from its
-[GitHub release page](https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.0).
+Download the `v0.2.1` archive from its
+[GitHub release page](https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.1).
 Choose the file matching the client computer's operating system and
 architecture, extract it, and place the binary on your `PATH`.
 
@@ -75,7 +75,7 @@ include OS-keyring support.
 ### Build from a source checkout
 
 ```bash
-git clone --branch v0.2.0 --depth 1 \
+git clone --branch v0.2.1 --depth 1 \
   https://github.com/shoon/fv-ssh-unlock.git
 cd fv-ssh-unlock
 go build -tags keyring -o fv-ssh-unlock ./cmd/fv-ssh-unlock
@@ -97,7 +97,7 @@ Binaries are written to `dist/`.
 ### Go install
 
 ```bash
-go install github.com/shoon/fv-ssh-unlock/cmd/fv-ssh-unlock@v0.2.0
+go install github.com/shoon/fv-ssh-unlock/cmd/fv-ssh-unlock@v0.2.1
 ```
 
 `go install` produces a binary with runtime and external-file providers because

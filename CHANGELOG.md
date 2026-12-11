@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+### Security
+
+- Built with Go 1.26.12, which fixes GO-2026-6859 (HTTP/1 server crash from a
+  `MaxBytesReader` header race) and GO-2026-7052 in `net/http`, both reachable
+  from this program.
+- Updated `golang.org/x/net` to v0.64.0 (GO-2026-7052), `golang.org/x/crypto`
+  to v0.60.0, `golang.org/x/sys` to v0.50.0, and `golang.org/x/term` to
+  v0.48.0.
+
 ## [0.2.0] - 2026-10-31
 
 First stable release of the 0.2.0 series: the daemon, TUI, candidate inbox,
