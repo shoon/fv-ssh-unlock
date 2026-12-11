@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/shoon/fv-ssh-unlock/actions/workflows/ci.yml"><img src="https://github.com/shoon/fv-ssh-unlock/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-2ea44f" alt="v0.2.0 release"></a>
+  <a href="https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.1"><img src="https://img.shields.io/badge/release-v0.2.1-2ea44f" alt="v0.2.1 release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/shoon/fv-ssh-unlock" alt="Apache 2.0 license"></a>
   <img src="https://img.shields.io/badge/Go-1.26.12-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26.12 or newer">
   <img src="https://img.shields.io/badge/target-macOS%2026%2B-111111" alt="Targets macOS 26 or newer">
@@ -131,8 +131,8 @@ scoop bucket add shoon https://github.com/shoon/scoop-bucket
 scoop install shoon/fv-ssh-unlock
 ```
 
-Or download the `v0.2.0` archive for your client computer from the
-[release page](https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.0),
+Or download the `v0.2.1` archive for your client computer from the
+[release page](https://github.com/shoon/fv-ssh-unlock/releases/tag/v0.2.1),
 extract it, and place `fv-ssh-unlock` or `fv-ssh-unlock.exe` on your `PATH`.
 Release binaries include OS-keyring support.
 
@@ -142,7 +142,7 @@ Linux DEB/RPM availability, and the stable-only WinGet plan.
 You can also build from source:
 
 ```bash
-git clone --branch v0.2.0 --depth 1 \
+git clone --branch v0.2.1 --depth 1 \
   https://github.com/shoon/fv-ssh-unlock.git
 cd fv-ssh-unlock
 go build -tags keyring -o fv-ssh-unlock ./cmd/fv-ssh-unlock
@@ -235,7 +235,7 @@ The [public minimal container](https://hub.docker.com/r/shoonimages/fv-ssh-unloc
 is also available as a versioned image:
 
 ```bash
-docker pull shoonimages/fv-ssh-unlock:v0.2.0
+docker pull shoonimages/fv-ssh-unlock:v0.2.1
 ```
 
 Do not start it with an ad hoc password bind mount. The

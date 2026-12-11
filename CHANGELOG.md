@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
 ### Security
 
 - Built with Go 1.26.12, which fixes GO-2026-6859 (HTTP/1 server crash from a
