@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- Built with Go 1.26.11, which fixes GO-2026-6859, an HTTP/1 server crash in
+  `net/http` (`MaxBytesReader` header race) reachable from this program.
+
 ## [0.2.0] - 2026-10-31
 
 First stable release of the 0.2.0 series: the daemon, TUI, candidate inbox,
