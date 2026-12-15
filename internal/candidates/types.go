@@ -156,3 +156,18 @@ const (
 	DefaultMaxCandidates = 4096
 	DefaultMaxEvents     = 512
 )
+
+// Per-candidate limits. Observations are untrusted, and one LAN host can
+// advertise any number of addresses and names under a single hostname; without
+// these the serialized inbox could outgrow the store's size limit, after which
+// no round could be saved.
+const (
+	// MaxCandidateEndpoints bounds the addresses kept per candidate. The least
+	// recently seen endpoint is dropped to make room.
+	MaxCandidateEndpoints = 32
+	// MaxCandidateNames and MaxCandidateHostnames bound the labels kept per
+	// candidate. Labels carry no timestamps, so the first ones recorded are
+	// kept and later ones are not added.
+	MaxCandidateNames     = 8
+	MaxCandidateHostnames = 8
+)

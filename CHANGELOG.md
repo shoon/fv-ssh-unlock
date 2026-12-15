@@ -27,6 +27,10 @@ All notable changes to this project are documented here.
 - `status` and the daemon report `locked` only for the complete FileVault
   locked explanation, as `scan` already did. A booted Mac whose own SSH banner
   contained "system is locked" was classified as locked.
+- The candidate inbox keeps at most 32 endpoints and 8 names and hostnames per
+  candidate. A host advertising thousands of addresses under one hostname
+  could grow the inbox past its size limit, after which discovery rounds and
+  ignore, restore, and verify could not be saved.
 
 ## [0.2.1] - 2026-12-11
 
