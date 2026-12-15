@@ -152,7 +152,7 @@ func TestFetchDashboardValidatesBothVersionedResponses(t *testing.T) {
 }
 
 func TestEnrollCandidateFromTUISendsVerifiedDefaultsAndOperationDeadline(t *testing.T) {
-	fingerprint := "SHA256:independently-verified"
+	fingerprint := "SHA256:0123456789abcdefghijABCDEFGHIJ0123456789+/x"
 	candidate := candidates.Candidate{
 		ID:          "candidate/one",
 		Fingerprint: fingerprint,
@@ -195,8 +195,14 @@ func TestEnrollCandidateFromTUISendsVerifiedDefaultsAndOperationDeadline(t *test
 		!request.AutoUnlock || request.CredentialSource != "file" || request.CredentialRef != "/run/secrets/editing-mac" || request.Fingerprint != fingerprint {
 		t.Fatalf("enrollment request = %+v", request)
 	}
-	if !strings.Contains(output.String(), "/etc/ssh/ssh_host_ed25519_key.pub") || !strings.Contains(output.String(), fingerprint) {
+	if !strings.Contains(output.String(), "/etc/ssh/ssh_host_ed25519_key.pub") || !strings.Contains(output.String(), "SHA256:0123456…") {
 		t.Fatalf("verification instructions missing from %q", output.String())
+	}
+	// The value the operator must read on the Mac is never shown before the
+	// prompt that asks for it.
+	shownBeforePrompt, _, found := strings.Cut(output.String(), "Enter the complete fingerprint")
+	if !found || strings.Contains(shownBeforePrompt, fingerprint) || strings.Contains(shownBeforePrompt, fingerprint[len(fingerprint)-8:]) {
+		t.Fatalf("the expected fingerprint was displayed before its verification prompt: %q", shownBeforePrompt)
 	}
 }
 
