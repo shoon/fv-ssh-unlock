@@ -2,7 +2,7 @@
 
 // SPDX-License-Identifier: Apache-2.0
 //
-// Copyright 2025-2026 Shaun Murphy
+// Copyright 2025-2026 ncdents, LLC.
 
 package credentials
 

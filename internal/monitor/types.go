@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Copyright 2025-2026 Shaun Murphy
+// Copyright 2025-2026 ncdents, LLC.
 
 // Package monitor provides the long-running, policy-enforcing state machine
 // used to observe and recover FileVault-protected Macs. It deliberately knows

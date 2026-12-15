@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Copyright 2025-2026 Shaun Murphy
+// Copyright 2025-2026 ncdents, LLC.
 
 // Package control provides the daemon's local-only HTTP transport over a Unix
 // domain socket. It deliberately does not expose a TCP listener.

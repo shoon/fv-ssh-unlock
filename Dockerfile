@@ -28,6 +28,7 @@ ARG CREATED=unknown
 LABEL org.opencontainers.image.title="fv-ssh-unlock" \
       org.opencontainers.image.description="Monitor and unlock FileVault-protected Macs over SSH" \
       org.opencontainers.image.authors="Shaun Murphy (@shoon)" \
+      org.opencontainers.image.vendor="ncdents, LLC." \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/shoon/fv-ssh-unlock" \
       org.opencontainers.image.version="${VERSION}" \

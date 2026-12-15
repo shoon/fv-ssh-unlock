@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Copyright 2025-2026 Shaun Murphy
+// Copyright 2025-2026 ncdents, LLC.
 
 // Package credentials provides runtime, external-file, and OS-keyring
 // credential providers and reports their security capabilities.

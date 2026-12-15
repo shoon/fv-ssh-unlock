@@ -320,7 +320,7 @@ checks, recurring status or unlock output, or one-shot TUI snapshots.
 
 ## License
 
-Copyright 2025-2026 Shaun Murphy
+Copyright 2025-2026 ncdents, LLC.
 
 Licensed under the [Apache License 2.0](LICENSE). The software is distributed on
 an **AS IS** basis, without warranties or conditions of any kind. See

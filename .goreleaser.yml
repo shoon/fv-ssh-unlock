@@ -69,7 +69,7 @@ nfpms:
     ids:
       - fv-ssh-unlock
     package_name: fv-ssh-unlock
-    vendor: fv-ssh-unlock contributors
+    vendor: "ncdents, LLC."
     homepage: https://github.com/shoon/fv-ssh-unlock
     maintainer: Shaun Murphy <shaun-github@ncdents.com>
     description: Securely monitor and unlock FileVault-protected Macs over SSH

@@ -107,7 +107,7 @@ New source files should carry the standard SPDX header:
 ```go
 // SPDX-License-Identifier: Apache-2.0
 //
-// Copyright 2025-2026 Shaun Murphy
+// Copyright 2025-2026 ncdents, LLC.
 ```
 
 ## Submitting changes

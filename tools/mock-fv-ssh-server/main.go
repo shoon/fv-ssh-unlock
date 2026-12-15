@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Copyright 2025-2026 Shaun Murphy
+// Copyright 2025-2026 ncdents, LLC.
 
 // Command mock-fv-ssh-server emulates the macOS 26 (Tahoe) FileVault pre-boot
 // SSH unlock server for manual testing of fv-ssh-unlock.
