@@ -372,10 +372,11 @@ func (r *RealSSHClient) ProbeStatus(ctx context.Context, host, user string) (Dev
 			return StatusUnknown, out, fmt.Errorf("%w for %s: %w", ErrHostKeyMismatch, host, err)
 		}
 		// We aborted keyboard-interactive on purpose (errStatusProbe). Only the
-		// locked banner proves the pre-boot state: a fully booted sshd also
-		// offers a keyboard-interactive password prompt, so the prompt alone is
-		// not a discriminator.
-		if lockedSeen(out) {
+		// complete FileVault locked explanation proves the pre-boot state: a
+		// fully booted sshd also offers a keyboard-interactive password prompt,
+		// and its own Banner may say "system is locked", so neither the prompt
+		// nor that phrase alone is a discriminator.
+		if IsFileVaultLockedBanner(out) {
 			return StatusLocked, out, nil
 		}
 		if de := dialError(err); de != nil {
@@ -642,12 +643,6 @@ func successSeen(out, successMsg string) bool {
 // lockedBannerText is the normalized macOS pre-boot locked banner, used to
 // reject caller-supplied success messages that would also match it.
 const lockedBannerText = "this system is locked. to unlock it, use a local account name and password. once successfully unlocked, you will be able to connect normally."
-
-// lockedSeen reports whether the captured text contains the pre-boot locked
-// banner.
-func lockedSeen(out string) bool {
-	return strings.Contains(normalizeBanner(out), lockedPhrase)
-}
 
 // IsFileVaultLockedBanner reports whether decrypted SSH text contains the
 // complete, distinctive English FileVault locked explanation. A generic

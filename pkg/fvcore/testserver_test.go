@@ -72,7 +72,7 @@ func startTestServer(t *testing.T, cfg testServerConfig) *testServer {
 		cfg.password = "correct-horse"
 	}
 	if cfg.banner == "" {
-		cfg.banner = "This system is locked. Enter your password."
+		cfg.banner = "This system is locked. To unlock it, use a local\r\naccount name and password. Once successfully\r\nunlocked, you will be able to connect normally."
 	}
 	if cfg.successMsg == "" {
 		cfg.successMsg = "System successfully unlocked.\r\nYou may now use SSH to authenticate normally.\r\n"

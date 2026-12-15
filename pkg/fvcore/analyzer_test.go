@@ -405,3 +405,24 @@ func TestClassifyHandshakeErrAfterPasswordSubmission(t *testing.T) {
 		})
 	}
 }
+
+// A booted sshd whose own banner mentions a locked system must not be reported
+// as the FileVault pre-boot state: only the complete locked explanation is.
+func TestProbeStatusGenericLockedNoticeIsIndeterminate(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{
+		password: "s3cret",
+		banner:   "NOTICE: this system is locked down for maintenance. Authorized users only.",
+	})
+	c := newClient(ts.fixedHostKey())
+
+	status, _, err := c.ProbeStatus(context.Background(), ts.addr, "user")
+	if status == StatusLocked {
+		t.Fatalf("generic locked notice classified as FileVault locked (err=%v)", err)
+	}
+	if !errors.Is(err, ErrIndeterminate) {
+		t.Fatalf("expected ErrIndeterminate, got status=%v err=%v", status, err)
+	}
+	if len(ts.gotPass) != 0 {
+		t.Fatal("status probe sent a password")
+	}
+}

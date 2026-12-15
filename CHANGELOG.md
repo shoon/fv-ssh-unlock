@@ -13,6 +13,9 @@ All notable changes to this project are documented here.
   and made the daemon record a credential failure that needed an operator to
   clear. Only an authentication failure or a repeated password prompt from the
   server now counts as a rejected password.
+- `status` and the daemon report `locked` only for the complete FileVault
+  locked explanation, as `scan` already did. A booted Mac whose own SSH banner
+  contained "system is locked" was classified as locked.
 
 ## [0.2.1] - 2026-12-11
 

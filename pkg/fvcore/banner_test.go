@@ -40,9 +40,6 @@ func TestLockedBannerIsNeverSuccess(t *testing.T) {
 			if got := ParseOutput(banner); got != StatusLocked {
 				t.Errorf("ParseOutput(locked banner) = %v, want StatusLocked", got)
 			}
-			if !lockedSeen(banner) {
-				t.Errorf("lockedSeen() failed to recognize the locked banner")
-			}
 			if !IsFileVaultLockedBanner(banner) {
 				t.Errorf("IsFileVaultLockedBanner() failed to recognize the locked banner")
 			}
