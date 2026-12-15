@@ -50,7 +50,16 @@ const (
 	transitionProbeInterval = 500 * time.Millisecond
 	transitionProbeTimeout  = 400 * time.Millisecond
 	transitionProbeFailures = 2
+	// MaxCapturedText bounds the banner and instruction text kept from one
+	// connection. The genuine pre-boot and success texts are a few hundred
+	// bytes; a server that keeps sending banners is cut off here instead of
+	// being read until the connection deadline.
+	MaxCapturedText = 16 << 10
 )
+
+// ErrCapturedTextLimit ends a handshake whose server sent more banner or
+// instruction text than MaxCapturedText.
+var ErrCapturedTextLimit = errors.New("server sent more banner text than is accepted")
 
 // normalizeBanner lowercases text and collapses all whitespace runs to single
 // spaces so matching is insensitive to line wrapping and CRLF.
@@ -149,14 +158,24 @@ type bannerBuf struct {
 	buf strings.Builder
 }
 
-func (b *bannerBuf) add(s string) {
+// add appends s and reports whether everything fit. Text past MaxCapturedText
+// is discarded.
+func (b *bannerBuf) add(s string) bool {
 	if s == "" {
-		return
+		return true
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	room := MaxCapturedText - b.buf.Len()
+	if len(s)+1 > room {
+		if room > 0 {
+			b.buf.WriteString(s[:room])
+		}
+		return false
+	}
 	b.buf.WriteString(s)
 	b.buf.WriteString("\n")
-	b.mu.Unlock()
+	return true
 }
 
 func (b *bannerBuf) String() string {
@@ -182,8 +201,13 @@ type authTrace struct {
 	transportTransitionObserved bool
 }
 
-func (t *authTrace) addText(s string) {
-	t.banner.add(s)
+// addText records display text and returns ErrCapturedTextLimit once the
+// server has sent more than is kept, so the caller stops the handshake.
+func (t *authTrace) addText(s string) error {
+	if !t.banner.add(s) {
+		return ErrCapturedTextLimit
+	}
+	return nil
 }
 
 func (t *authTrace) output() string {
@@ -209,18 +233,22 @@ func (t *authTrace) recordPasswordPrompt(answer bool) error {
 	return nil
 }
 
-func (t *authTrace) recordResponseText(s, successMsg string) bool {
-	t.addText(s)
+// recordResponseText records a banner or info-only instruction and reports
+// whether the post-password success text has now been seen. The error is
+// ErrCapturedTextLimit when the server has sent more text than is kept; text
+// that arrived before the limit still counts.
+func (t *authTrace) recordResponseText(s, successMsg string) (bool, error) {
+	limitErr := t.addText(s)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.passwordAnswered {
+	if t.passwordAnswered && limitErr == nil {
 		t.postAuth.WriteString(s)
 		t.postAuth.WriteByte('\n')
 		if successSeen(t.postAuth.String(), successMsg) {
 			t.successAfterAuth = true
 		}
 	}
-	return t.successAfterAuth
+	return t.successAfterAuth, limitErr
 }
 
 func (t *authTrace) state() (prompted, answered, succeeded bool) {
@@ -278,19 +306,24 @@ func (r *RealSSHClient) clientConfig(user, password, successMsg string, answerPa
 	kbd := ssh.KeyboardInteractive(func(_, instruction string, questions []string, echos []bool) ([]string, error) {
 		// Info-only request (e.g. the success banner); nothing to answer.
 		if len(questions) == 0 {
-			if trace.recordResponseText(instruction, successMsg) {
+			succeeded, err := trace.recordResponseText(instruction, successMsg)
+			if succeeded {
 				return nil, errUnlockSucceeded
 			}
-			return nil, nil
+			return nil, err
 		}
-		trace.addText(instruction)
+		if err := trace.addText(instruction); err != nil {
+			return nil, err
+		}
 		// The FileVault prompt is a single, non-echoed "Password:" question.
 		// Refuse anything else so a hostile or unexpected server can never
 		// harvest the password by asking a different question.
 		if len(questions) != 1 || len(echos) != 1 || echos[0] || !isPasswordPrompt(questions[0]) {
 			return nil, fmt.Errorf("unexpected keyboard-interactive challenge (%d questions)", len(questions))
 		}
-		trace.addText(questions[0])
+		if err := trace.addText(questions[0]); err != nil {
+			return nil, err
+		}
 		if err := trace.recordPasswordPrompt(answerPassword); err != nil {
 			return nil, err
 		}
@@ -314,10 +347,11 @@ func (r *RealSSHClient) clientConfig(user, password, successMsg string, answerPa
 		Auth:            auth,
 		HostKeyCallback: r.hostKeyCallback(),
 		BannerCallback: func(msg string) error {
-			if trace.recordResponseText(msg, successMsg) {
+			succeeded, err := trace.recordResponseText(msg, successMsg)
+			if succeeded {
 				return errUnlockSucceeded
 			}
-			return nil
+			return err
 		},
 		Timeout: r.dialTimeout(),
 	}

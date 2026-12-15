@@ -31,6 +31,9 @@ All notable changes to this project are documented here.
   candidate. A host advertising thousands of addresses under one hostname
   could grow the inbox past its size limit, after which discovery rounds and
   ignore, restore, and verify could not be saved.
+- Banner and instruction text kept from one connection is limited to 16 KiB,
+  and a server that sends more ends the probe. A host in a scanned range could
+  keep sending banners until the connection deadline.
 
 ## [0.2.1] - 2026-12-11
 

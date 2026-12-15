@@ -426,3 +426,49 @@ func TestProbeStatusGenericLockedNoticeIsIndeterminate(t *testing.T) {
 		t.Fatal("status probe sent a password")
 	}
 }
+
+// A server that sends far more banner text than the genuine pre-boot service
+// is cut off: the handshake ends, only a bounded prefix is kept, and no
+// password is sent.
+func TestOversizedBannerEndsTheHandshake(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{
+		password:      "s3cret",
+		preAuthBanner: strings.Repeat("A", 8*MaxCapturedText),
+	})
+	c := newClient(ts.fixedHostKey())
+
+	status, out, err := c.ProbeStatus(context.Background(), ts.addr, "user")
+	if status != StatusUnknown || !errors.Is(err, ErrCapturedTextLimit) {
+		t.Fatalf("probe: status=%v err=%v, want StatusUnknown and ErrCapturedTextLimit", status, err)
+	}
+	if len(out) > MaxCapturedText {
+		t.Fatalf("probe kept %d bytes of banner text, limit is %d", len(out), MaxCapturedText)
+	}
+
+	status, out, err = c.AnalyzePrompt(context.Background(), ts.addr, "user", "s3cret", "")
+	if status != StatusUnknown || !errors.Is(err, ErrCapturedTextLimit) {
+		t.Fatalf("unlock: status=%v err=%v, want StatusUnknown and ErrCapturedTextLimit", status, err)
+	}
+	if len(out) > MaxCapturedText {
+		t.Fatalf("unlock kept %d bytes of banner text, limit is %d", len(out), MaxCapturedText)
+	}
+	if ts.receivedPassword("s3cret") {
+		t.Fatal("the password was sent after the banner limit was exceeded")
+	}
+}
+
+func TestBannerBufKeepsABoundedPrefix(t *testing.T) {
+	var b bannerBuf
+	if !b.add("locked") {
+		t.Fatal("short text was refused")
+	}
+	if b.add(strings.Repeat("x", MaxCapturedText)) {
+		t.Fatal("text past the limit was accepted")
+	}
+	if b.add("more") {
+		t.Fatal("text was accepted after the limit was reached")
+	}
+	if got := b.String(); len(got) != MaxCapturedText || !strings.HasPrefix(got, "locked\n") {
+		t.Fatalf("kept %d bytes", len(got))
+	}
+}
