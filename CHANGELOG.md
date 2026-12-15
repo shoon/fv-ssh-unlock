@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A connection that ends after the password was sent, before the server
+  answered, is now reported as an unacknowledged outcome and verified without
+  resubmission, as the security documentation describes. It was reported as an
+  incorrect password, which stopped `unlock` regardless of `--retry-attempts`
+  and made the daemon record a credential failure that needed an operator to
+  clear. Only an authentication failure or a repeated password prompt from the
+  server now counts as a rejected password.
+
 ## [0.2.1] - 2026-12-11
 
 ### Security

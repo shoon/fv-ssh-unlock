@@ -204,7 +204,7 @@ func TestHandshakeClassificationHelpers(t *testing.T) {
 	if err := callback("host", &net.TCPAddr{}, ssh.PublicKey(nil)); err != nil {
 		t.Fatalf("explicit insecure callback rejected a key: %v", err)
 	}
-	status, _, err := client.classifyHandshakeErr("host", "banner", true, true, false, true, errors.New("closed"))
+	status, _, err := client.classifyHandshakeErr("host", "banner", handshakeEvidence{promptedForPassword: true, passwordAnswered: true, transportTransitionObserved: true}, errors.New("closed"))
 	if status != StatusUnknown || !errors.Is(err, ErrUnlockOutcomeUnknown) {
 		t.Fatalf("transition classification = status=%v err=%v", status, err)
 	}

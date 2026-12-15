@@ -177,6 +177,7 @@ type authTrace struct {
 	passwordAnsweredSignal      chan struct{}
 	passwordPrompted            bool
 	passwordAnswered            bool
+	repromptedAfterAnswer       bool
 	successAfterAuth            bool
 	transportTransitionObserved bool
 }
@@ -193,6 +194,11 @@ func (t *authTrace) recordPasswordPrompt(answer bool) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.passwordPrompted {
+		// A second Password: challenge after an answer is the server saying
+		// the first answer was not accepted.
+		if t.passwordAnswered {
+			t.repromptedAfterAnswer = true
+		}
 		return errors.New("unexpected repeated password challenge")
 	}
 	t.passwordPrompted = true
@@ -221,6 +227,12 @@ func (t *authTrace) state() (prompted, answered, succeeded bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.passwordPrompted, t.passwordAnswered, t.successAfterAuth
+}
+
+func (t *authTrace) repromptSeen() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.repromptedAfterAnswer
 }
 
 func (t *authTrace) markTransportTransition() {
@@ -322,7 +334,13 @@ func (r *RealSSHClient) AnalyzePrompt(ctx context.Context, host, user, password,
 	out := trace.output()
 	promptedForPassword, passwordAnswered, successAfterAuth := trace.state()
 	if err != nil {
-		return r.classifyHandshakeErr(host, out, promptedForPassword, passwordAnswered, successAfterAuth, trace.transportTransitionSeen(), err)
+		return r.classifyHandshakeErr(host, out, handshakeEvidence{
+			promptedForPassword:         promptedForPassword,
+			passwordAnswered:            passwordAnswered,
+			repromptedAfterAnswer:       trace.repromptSeen(),
+			successAfterAuth:            successAfterAuth,
+			transportTransitionObserved: trace.transportTransitionSeen(),
+		}, err)
 	}
 
 	// A completed handshake means we reached a fully booted sshd. The machine
@@ -433,10 +451,20 @@ func (r *RealSSHClient) handshake(ctx context.Context, host string, cfg *ssh.Cli
 	return sshConn, chans, reqs, nil
 }
 
+// handshakeEvidence is what the authentication trace recorded before a
+// handshake ended with an error.
+type handshakeEvidence struct {
+	promptedForPassword         bool
+	passwordAnswered            bool
+	repromptedAfterAnswer       bool
+	successAfterAuth            bool
+	transportTransitionObserved bool
+}
+
 // classifyHandshakeErr turns a failed handshake into a DeviceStatus using the
 // decrypted banner text and typed error inspection, not string matching on
-// err.Error().
-func (r *RealSSHClient) classifyHandshakeErr(host, out string, promptedForPassword, passwordAnswered, successAfterAuth, transportTransitionObserved bool, err error) (DeviceStatus, string, error) {
+// err.Error() (with the one exception documented on serverRejectedAuth).
+func (r *RealSSHClient) classifyHandshakeErr(host, out string, seen handshakeEvidence, err error) (DeviceStatus, string, error) {
 	if isHostKeyError(err) {
 		return StatusUnknown, out, fmt.Errorf("%w for %s: %w", ErrHostKeyMismatch, host, err)
 	}
@@ -444,26 +472,52 @@ func (r *RealSSHClient) classifyHandshakeErr(host, out string, promptedForPasswo
 	// server then fails auth, disconnects, or keeps the connection open. It wins
 	// over a later transport timeout or cancellation because acceptance already
 	// happened. Host-key failures still take precedence above.
-	if successAfterAuth {
+	if seen.successAfterAuth {
 		r.logf("success banner detected; unlock succeeded")
 		return StatusUnlocked, out, nil
 	}
-	if passwordAnswered && transportTransitionObserved {
-		return StatusUnknown, out, fmt.Errorf("%w: SSH service became unavailable after password submission", ErrUnlockOutcomeUnknown)
-	}
-	if de := dialError(err); de != nil {
-		if passwordAnswered {
+	if seen.passwordAnswered {
+		// The password left this process. Only the server saying so makes this
+		// a rejected credential: an explicit authentication failure, or a
+		// repeated Password: challenge. Anything else (the connection ended,
+		// timed out, or was reset before either response) leaves the outcome
+		// unknown, and the caller verifies without sending the password again.
+		if seen.repromptedAfterAnswer || serverRejectedAuth(err) {
+			r.logf("server rejected the password; still locked")
+			return StatusLocked, out, ErrAuthFailed
+		}
+		if seen.transportTransitionObserved {
+			return StatusUnknown, out, fmt.Errorf("%w: SSH service became unavailable after password submission", ErrUnlockOutcomeUnknown)
+		}
+		if de := dialError(err); de != nil {
 			return StatusUnknown, out, fmt.Errorf("%w: %w", ErrUnlockOutcomeUnknown, de)
 		}
+		return StatusUnknown, out, fmt.Errorf("%w: the connection ended before the server answered: %w", ErrUnlockOutcomeUnknown, err)
+	}
+	if de := dialError(err); de != nil {
 		return StatusUnknown, out, de
 	}
-	// We answered the password prompt but did not see the success banner: the
-	// device is still locked (wrong password, or authentication ended).
-	if promptedForPassword {
-		r.logf("password prompt seen but no success banner; still locked")
+	// A password prompt was reached but not answered (the challenge was
+	// refused): nothing was submitted, so the device is still locked.
+	if seen.promptedForPassword {
+		r.logf("password prompt seen but not answered; still locked")
 		return StatusLocked, out, ErrAuthFailed
 	}
 	return StatusUnknown, out, err
+}
+
+// authMethodsExhausted is the text x/crypto/ssh puts in the error it returns
+// when the server answered every offered method with SSH_MSG_USERAUTH_FAILURE.
+// The library exports no typed error for this, so it is matched as text;
+// TestAnalyzePromptLockedWrongPassword pins it against the real library, and a
+// library that changed it would fail toward "outcome unknown", never toward a
+// false success.
+const authMethodsExhausted = "ssh: unable to authenticate"
+
+// serverRejectedAuth reports whether err is the server's own authentication
+// failure rather than a transport error.
+func serverRejectedAuth(err error) bool {
+	return err != nil && strings.Contains(err.Error(), authMethodsExhausted)
 }
 
 // watchSSHServiceTransition observes only TCP reachability; it never sends a

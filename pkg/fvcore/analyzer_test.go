@@ -7,6 +7,7 @@ package fvcore
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -347,4 +348,60 @@ func mustHostKey(t *testing.T) ssh.PublicKey {
 	t.Helper()
 	ts := startTestServer(t, testServerConfig{})
 	return ts.hostKey
+}
+
+// A connection that ends after the password was sent, with no success banner
+// and no authentication failure from the server, is not a rejected password:
+// the outcome is unknown and the caller verifies without resubmitting.
+func TestAnalyzePromptDropAfterPasswordIsOutcomeUnknown(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{password: "s3cret", dropAfterPassword: true})
+	c := newClient(ts.fixedHostKey())
+
+	status, _, err := c.AnalyzePrompt(context.Background(), ts.addr, "user", "s3cret", "")
+	if !ts.receivedPassword("s3cret") {
+		t.Fatal("test server never received the password")
+	}
+	if status != StatusUnknown || !errors.Is(err, ErrUnlockOutcomeUnknown) {
+		t.Fatalf("drop after password: status=%v err=%v, want StatusUnknown and ErrUnlockOutcomeUnknown", status, err)
+	}
+	if errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("drop after password must not be reported as a rejected credential: %v", err)
+	}
+}
+
+// A second Password: challenge after an answer is the server rejecting it.
+func TestAnalyzePromptRepeatedPromptIsRejectedCredential(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{password: "s3cret", repeatPrompt: true})
+	c := newClient(ts.fixedHostKey())
+
+	status, _, err := c.AnalyzePrompt(context.Background(), ts.addr, "user", "wrong", "")
+	if status != StatusLocked || !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("repeated prompt: status=%v err=%v, want StatusLocked and ErrAuthFailed", status, err)
+	}
+}
+
+func TestClassifyHandshakeErrAfterPasswordSubmission(t *testing.T) {
+	client := &RealSSHClient{}
+	answered := handshakeEvidence{promptedForPassword: true, passwordAnswered: true}
+	for _, tc := range []struct {
+		name       string
+		seen       handshakeEvidence
+		err        error
+		wantStatus DeviceStatus
+		wantErr    error
+	}{
+		{"eof", answered, io.EOF, StatusUnknown, ErrUnlockOutcomeUnknown},
+		{"reset", answered, errors.New("read: connection reset by peer"), StatusUnknown, ErrUnlockOutcomeUnknown},
+		{"timeout", answered, context.DeadlineExceeded, StatusUnknown, ErrUnlockOutcomeUnknown},
+		{"server auth failure", answered, errors.New("ssh: handshake failed: ssh: unable to authenticate, attempted methods [none keyboard-interactive], no supported methods remain"), StatusLocked, ErrAuthFailed},
+		{"reprompt", handshakeEvidence{promptedForPassword: true, passwordAnswered: true, repromptedAfterAnswer: true}, errors.New("unexpected repeated password challenge"), StatusLocked, ErrAuthFailed},
+		{"nothing submitted", handshakeEvidence{}, io.EOF, StatusUnknown, io.EOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, err := client.classifyHandshakeErr("host", "", tc.seen, tc.err)
+			if status != tc.wantStatus || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("status=%v err=%v, want %v and %v", status, err, tc.wantStatus, tc.wantErr)
+			}
+		})
+	}
 }
