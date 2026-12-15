@@ -751,14 +751,14 @@ func TestDaemonTimeoutFlagsReachTheAdapterAndDialer(t *testing.T) {
 		t.Fatalf("adapter timeouts = %v/%v", adapter.probeTimeout, adapter.unlockTimeout)
 	}
 
-	client, err := newSSHClient(false, true, false, nil, dialTimeout)
+	client, err := newSSHClient(false, true, "", nil, dialTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if client.DialTimeout != 90*time.Second {
 		t.Fatalf("dial timeout = %v, want 90s", client.DialTimeout)
 	}
-	fallback, err := newSSHClient(false, true, false, nil, 0)
+	fallback, err := newSSHClient(false, true, "", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

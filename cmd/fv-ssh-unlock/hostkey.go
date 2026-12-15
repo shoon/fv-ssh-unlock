@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -39,11 +40,21 @@ func knownHostsPath() (string, error) {
 
 // newSSHClient builds an SSH client with host-key verification. When insecure
 // is true, verification is disabled (with a loud warning); otherwise an
-// explicitly controlled known_hosts callback is used. A non-positive
-// dialTimeout falls back to defaultDialTimeout.
-func newSSHClient(verbose, insecure, acceptNew bool, identityFiles []string, dialTimeout time.Duration) (*fvcore.RealSSHClient, error) {
+// explicitly controlled known_hosts callback is used. A non-empty
+// acceptFingerprint allows an unknown host key to be enrolled, but only the key
+// with exactly that SHA256 fingerprint: the operator states which key they
+// verified, so a different key presented on the enrolling connection is
+// refused instead of pinned. A non-positive dialTimeout falls back to
+// defaultDialTimeout.
+func newSSHClient(verbose, insecure bool, acceptFingerprint string, identityFiles []string, dialTimeout time.Duration) (*fvcore.RealSSHClient, error) {
+	acceptNew := acceptFingerprint != ""
 	if insecure && acceptNew {
 		return nil, errors.New("--insecure-host-key and --accept-new-host-key cannot be used together")
+	}
+	if acceptNew {
+		if err := validateHostKeyFingerprint(acceptFingerprint); err != nil {
+			return nil, err
+		}
 	}
 	if dialTimeout <= 0 {
 		dialTimeout = defaultDialTimeout
@@ -63,12 +74,26 @@ func newSSHClient(verbose, insecure, acceptNew bool, identityFiles []string, dia
 	if err != nil {
 		return nil, err
 	}
-	cb, err := hostKeyCallback(path, acceptNew)
+	cb, err := hostKeyCallbackExpected(path, acceptNew, acceptFingerprint)
 	if err != nil {
 		return nil, fmt.Errorf("failed to set up host-key verification: %w", err)
 	}
 	c.HostKeyCallback = cb
 	return c, nil
+}
+
+// sha256FingerprintPattern is the form ssh-keygen -lf and this program print:
+// "SHA256:" followed by 43 unpadded base64 characters.
+var sha256FingerprintPattern = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+
+// validateHostKeyFingerprint rejects anything that is not a complete SHA256
+// host-key fingerprint, so a device name or a truncated value can never be
+// taken as the expected key.
+func validateHostKeyFingerprint(fingerprint string) error {
+	if !sha256FingerprintPattern.MatchString(fingerprint) {
+		return errors.New("--accept-new-host-key takes the complete fingerprint you verified, for example --accept-new-host-key SHA256:...; run status without the flag to see the key the host presents")
+	}
+	return nil
 }
 
 // hostKeyCallback returns a host-key verifier backed by a known_hosts file. An
@@ -154,8 +179,8 @@ func verifyHostKeyLocked(path string, acceptNew bool, expectedFingerprint string
 		if len(keyErr.Want) == 0 {
 			fingerprint := ssh.FingerprintSHA256(key)
 			if !acceptNew {
-				return fmt.Errorf("%w: unknown host %q presented %s; verify the fingerprint, then enroll it with the password-free status command and --accept-new-host-key",
-					fvcore.ErrHostKeyMismatch, hostname, fingerprint)
+				return fmt.Errorf("%w: unknown host %q presented %s; verify the fingerprint on the Mac itself, then enroll it with the password-free status command and --accept-new-host-key %s",
+					fvcore.ErrHostKeyMismatch, hostname, fingerprint, fingerprint)
 			}
 			if expectedFingerprint != "" && fingerprint != expectedFingerprint {
 				return fmt.Errorf("%w: host %q presented %s, not the independently verified %s; refusing enrollment",

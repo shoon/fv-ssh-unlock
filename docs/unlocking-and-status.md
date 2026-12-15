@@ -35,7 +35,7 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 After an exact match, enroll the unknown key:
 
 ```bash
-fv-ssh-unlock status my-mac --accept-new-host-key
+fv-ssh-unlock status my-mac --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
 ```
 
 Enrollment never retrieves or transmits the FileVault password. The flag can

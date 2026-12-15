@@ -134,8 +134,13 @@ Trusted public keys are stored in `~/.fv-ssh-unlock/known_hosts`.
 4. Enroll only an exact match:
 
    ```bash
-   fv-ssh-unlock status my-mac --accept-new-host-key
+   fv-ssh-unlock status my-mac --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
    ```
+
+The flag takes the fingerprint you read on the Mac in step 1, not the one the
+client printed in step 2. The enrolling connection must present exactly that
+key; a different key is refused and nothing is recorded, so a key substituted
+between the two `status` runs cannot be pinned.
 
 Only `status --accept-new-host-key` can enroll an unknown key. `status` never
 loads the FileVault password. Enrollment is serialized with process and

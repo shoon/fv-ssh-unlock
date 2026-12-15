@@ -265,7 +265,7 @@ func runDaemon(ctx context.Context, output io.Writer, opts daemonOptions) (retur
 	// maximum here cannot lengthen a probe but using the minimum would silently
 	// cap an unlock at the probe budget (15s with the defaults).
 	dialTimeout := max(opts.probeTimeout, opts.unlockTimeout)
-	client, err := newSSHClient(false, false, false, opts.identityFiles, dialTimeout)
+	client, err := newSSHClient(false, false, "", opts.identityFiles, dialTimeout)
 	if err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ Compare the key type and complete SHA256 value with the client output. Enroll
 only an exact match:
 
 ```bash
-fv-ssh-unlock status my-mac --accept-new-host-key
+fv-ssh-unlock status my-mac --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
 ```
 
 Enrollment sends no password. See

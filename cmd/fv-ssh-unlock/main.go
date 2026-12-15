@@ -545,7 +545,7 @@ func main() {
 			if noVerify, _ := cmd.Flags().GetBool("no-verify"); noVerify {
 				verifyWindow = 0
 			}
-			client, err := newSSHClient(verbose, insecure, false, identityFiles, defaultDialTimeout)
+			client, err := newSSHClient(verbose, insecure, "", identityFiles, defaultDialTimeout)
 			if err != nil {
 				return err
 			}
@@ -676,8 +676,11 @@ func main() {
 				return nil
 			}
 
-			acceptNew, _ := cmd.Flags().GetBool("accept-new-host-key")
-			if acceptNew && len(args) != 1 {
+			acceptNew, _ := cmd.Flags().GetString("accept-new-host-key")
+			if cmd.Flags().Changed("accept-new-host-key") && acceptNew == "" {
+				return validateHostKeyFingerprint(acceptNew)
+			}
+			if acceptNew != "" && len(args) != 1 {
 				return fmt.Errorf("--accept-new-host-key requires exactly one named device")
 			}
 			requireKnown, _ := cmd.Flags().GetBool("require-known")
@@ -764,7 +767,7 @@ func main() {
 	}
 	statusCmd.Flags().Bool("verbose", false, "Print detailed output")
 	statusCmd.Flags().Bool("insecure-host-key", false, "Disable SSH host-key verification (INSECURE)")
-	statusCmd.Flags().Bool("accept-new-host-key", false, "Trust and record an unknown host key after independently verifying its fingerprint")
+	statusCmd.Flags().String("accept-new-host-key", "", "Record an unknown host key only if it has this SHA256 fingerprint, which you verified on the Mac itself (SHA256:...)")
 	statusCmd.Flags().StringSlice("identity", nil, "Private key used to prove normal macOS is booted (repeatable; defaults to standard ~/.ssh identities)")
 	statusCmd.Flags().Bool("require-known", false, "Exit unsuccessfully if any reachable device remains indeterminate")
 	statusCmd.Flags().Bool("json", false, "Emit a stable machine-readable JSON report")

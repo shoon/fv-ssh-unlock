@@ -166,7 +166,7 @@ fv-ssh-unlock status [name...] [flags]
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `--accept-new-host-key` | off | Trust and save an unknown key after independent fingerprint verification. Never overrides a changed key. |
+| `--accept-new-host-key <SHA256:...>` | off | Save an unknown key only if it has this complete SHA256 fingerprint, which you read on the Mac itself. Any other key is refused. Never overrides a changed key. |
 | `--identity <path>` | standard `~/.ssh` identities | Select an unencrypted private key used to prove normal macOS is booted; repeatable. |
 | `--insecure-host-key` | off | Disable SSH host-key verification. Unsafe. |
 | `--require-known` | off | Exit unsuccessfully when any reachable target remains indeterminate. |

@@ -81,7 +81,7 @@ sudo -u fv-ssh-unlock /usr/local/bin/fv-ssh-unlock \
 
 sudo -u fv-ssh-unlock /usr/local/bin/fv-ssh-unlock \
   --data-dir /var/lib/fv-ssh-unlock status m4alpha \
-  --accept-new-host-key
+  --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
 ```
 
 Compare the complete fingerprint before the second command. Provision
@@ -268,8 +268,8 @@ Enroll each SSH host key individually after comparing its fingerprint with the
 corresponding booted Mac:
 
 ```bash
-fv-ssh-unlock status lab-1 --accept-new-host-key
-fv-ssh-unlock status lab-2 --accept-new-host-key
+fv-ssh-unlock status lab-1 --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
+fv-ssh-unlock status lab-2 --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
 ```
 
 Never approve a fingerprint based only on the network response you are trying
@@ -312,7 +312,7 @@ Compare that value with the fingerprint recorded directly from the target.
 Enroll it only after an exact match:
 
 ```bash
-fv-ssh-unlock status my-mac --accept-new-host-key
+fv-ssh-unlock status my-mac --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC'
 ```
 
 Enrollment never retrieves or sends the FileVault password and never overrides

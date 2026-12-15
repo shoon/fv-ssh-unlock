@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- `status --accept-new-host-key` now takes the SHA256 fingerprint you verified
+  on the Mac (`--accept-new-host-key SHA256:...`) and enrolls only that key.
+  The flag used to take no value and pinned whichever key the host presented
+  on that run. Scripts that pass the bare flag must add the fingerprint.
+
 ### Fixed
 
 - A connection that ends after the password was sent, before the server
