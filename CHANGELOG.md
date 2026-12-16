@@ -22,7 +22,6 @@ All notable changes to this project are documented here.
   on the Mac (`--accept-new-host-key SHA256:...`) and enrolls only that key.
   The flag used to take no value and pinned whichever key the host presented
   on that run. Scripts that pass the bare flag must add the fingerprint.
-
 - The TUI shows only an abbreviated candidate fingerprint before asking for
   the fingerprint read on the Mac, so the expected value cannot be copied back
   into its own verification prompt.
