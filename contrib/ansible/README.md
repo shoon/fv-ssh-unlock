@@ -5,7 +5,10 @@ unit on an always-on Linux controller, then query its local v1 API. They do not
 copy passwords or SSH private keys.
 
 Set `fv_ssh_unlock_binary_source` to a verified binary matching the controller
-architecture. Provision encrypted systemd credentials separately, preferably
+architecture, and `fv_ssh_unlock_binary_sha256` to its SHA-256. The role
+compares the two on the control node and refuses to install a binary that does
+not match; it has no usable default, so a run without it fails. For a release,
+take the value from the checksums file after verifying its Cosign signature. Provision encrypted systemd credentials separately, preferably
 with `systemd-creds`. List only their existing encrypted paths in
 `fv_ssh_unlock_systemd_credentials`; the role writes the corresponding
 `LoadCredentialEncrypted=` drop-in but never handles a plaintext value. Set
@@ -22,8 +25,7 @@ inventory are mode `0700`/`0600` and owned by the service account. The daemon's
 reference-specific startup preflight fails closed if an auto-enabled
 credential was not provisioned securely.
 
-The role is intentionally small and transparent. Pin a released binary by
-checksum in a real deployment rather than installing a mutable `latest` URL.
+The role is intentionally small and transparent.
 Its default binary path matches an extracted release archive; when running
 from a source checkout after `./build.sh`, override it with
 `{{ playbook_dir }}/../../dist/fv-ssh-unlock`.

@@ -122,6 +122,7 @@ complete statement of device health.
 | Event | Level | Meaning and notable fields |
 | --- | --- | --- |
 | `daemon.started` | `INFO` | Controller is accepting local API requests; adds `devices`, `socket`, and `data_dir`. |
+| `daemon.identity_missing` | `WARN` | No SSH identity loaded while automatic unlock is enabled, so each device can be unlocked only once; adds `devices`. |
 | `daemon.stopped` | `INFO` | Orderly shutdown completed. |
 | `daemon.failed` | `ERROR` | Controller is exiting with an error; adds `error`. |
 

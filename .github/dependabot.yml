@@ -19,7 +19,9 @@ updates:
         applies-to: security-updates
         patterns: ['*']
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/release-tools
     schedule:
       interval: weekly
       day: monday

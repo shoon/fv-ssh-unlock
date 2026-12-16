@@ -9,9 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -468,5 +470,75 @@ func TestUnlockDeviceWithRetryNeverResubmitsAfterAnUnacknowledgedAttempt(t *test
 	}
 	if client.verifyCalls == 0 {
 		t.Fatal("expected a password-free verification probe after the unacknowledged submission")
+	}
+}
+
+func TestContinuePastUnlockErrorOnlyForHostKeyMismatchAmongSeveralDevices(t *testing.T) {
+	mismatch := fmt.Errorf("%w for mac-1", fvcore.ErrHostKeyMismatch)
+	if !continuePastUnlockError(mismatch, 2) {
+		t.Fatal("a host-key mismatch on one of several devices must not stop the rest")
+	}
+	if continuePastUnlockError(mismatch, 1) {
+		t.Fatal("a single-device unlock must return its host-key error")
+	}
+	if continuePastUnlockError(context.Canceled, 3) || continuePastUnlockError(errors.New("other"), 3) {
+		t.Fatal("only a host-key mismatch may be skipped")
+	}
+}
+
+type slowStatusChecker struct {
+	mu       sync.Mutex
+	inFlight int
+	peak     int
+	delay    time.Duration
+	byHost   map[string]fvcore.DeviceStatus
+}
+
+func (c *slowStatusChecker) ProbeStatus(_ context.Context, host, _ string) (fvcore.DeviceStatus, string, error) {
+	c.mu.Lock()
+	c.inFlight++
+	c.peak = max(c.peak, c.inFlight)
+	c.mu.Unlock()
+	time.Sleep(c.delay)
+	c.mu.Lock()
+	c.inFlight--
+	c.mu.Unlock()
+	status, ok := c.byHost[host]
+	if !ok {
+		return fvcore.StatusUnknown, "", fvcore.ErrIndeterminate
+	}
+	return status, "", nil
+}
+
+func TestProbeStatusesRunsConcurrentlyAndKeepsTargetOrder(t *testing.T) {
+	targets := make([]config.Device, 12)
+	checker := &slowStatusChecker{delay: 50 * time.Millisecond, byHost: map[string]fvcore.DeviceStatus{}}
+	for i := range targets {
+		targets[i] = config.Device{Name: fmt.Sprintf("mac-%d", i), Host: fmt.Sprintf("192.0.2.%d", i+1), Port: 22, User: "user"}
+		if i%2 == 0 {
+			checker.byHost[deviceEndpoint(targets[i])] = fvcore.StatusLocked
+		}
+	}
+	start := time.Now()
+	probes := probeStatuses(context.Background(), checker, targets, time.Second, 4)
+	elapsed := time.Since(start)
+	if len(probes) != len(targets) {
+		t.Fatalf("got %d results for %d targets", len(probes), len(targets))
+	}
+	for i, probe := range probes {
+		wantLocked := i%2 == 0
+		if (probe.status == fvcore.StatusLocked) != wantLocked || (probe.err != nil) == wantLocked || probe.checkedAt.IsZero() {
+			t.Fatalf("result %d out of order or incomplete: %+v", i, probe)
+		}
+	}
+	if checker.peak < 2 || checker.peak > 4 {
+		t.Fatalf("peak concurrency = %d, want between 2 and 4", checker.peak)
+	}
+	if sequential := time.Duration(len(targets)) * checker.delay; elapsed >= sequential {
+		t.Fatalf("probes took %v, no faster than sequential (%v)", elapsed, sequential)
+	}
+	// A concurrency below one still probes every target.
+	if got := probeStatuses(context.Background(), checker, targets[:2], time.Second, 0); len(got) != 2 || got[0].status != fvcore.StatusLocked {
+		t.Fatalf("sequential fallback = %+v", got)
 	}
 }

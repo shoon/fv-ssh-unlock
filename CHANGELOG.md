@@ -16,10 +16,34 @@ All notable changes to this project are documented here.
 - `locate` reports where configured targets currently answer, without
   credentials.
 
+### Changed
+
+- `status` probes its targets a few at a time, so several unreachable Macs no
+  longer each cost a full timeout in turn. `--verbose` stays sequential.
+- `unlock` with several devices continues past a device whose host key does
+  not match, reports it at the end, and still exits unsuccessfully. It used to
+  stop at the first such device and skip the rest.
+- Password prompts are written to stderr, so piped stdout holds only results.
+- The Ansible example role requires `fv_ssh_unlock_binary_sha256` and refuses
+  to install a binary that does not match it.
+- Updated `github.com/zalando/go-keyring` to v0.2.9.
+
 ### Fixed
 
 - The previously unused `mac_address` field now accepts a comma-separated list
   and is used as a locate hint.
+- The daemon warns at startup (`daemon.identity_missing`) when automatic
+  unlock is enabled and no SSH identity loaded. In that configuration each
+  device was unlocked once and never again, with nothing logged.
+- `unlock` no longer says a public key was accepted when it finds a Mac
+  already booted; the login may have completed another way.
+
+### Documentation
+
+- Automatic unlock requires an SSH identity the Macs authorize; the daemon
+  guide now says so and why.
+- The container and service guides restrict the verification key in
+  `authorized_keys` with `restrict,command="/usr/bin/true"`.
 
 ## [0.2.1] - 2026-12-11
 

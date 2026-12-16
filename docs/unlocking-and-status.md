@@ -141,7 +141,7 @@ fv-ssh-unlock unlock my-mac \
 | `VERIFIED` | Normal macOS SSH later accepted a public key. |
 | `WARNING ... no public key proved ...` after `SUCCESS` | The unlock was accepted, but no usable key was available to prove normal macOS returned. |
 | `VERIFIED ... after the unlock attempt; ... acknowledgement was not observed` | The password was submitted without a conclusive pre-boot response, and a subsequent password-free public-key probe proved normal macOS booted. |
-| `INFO ... already booted` | The target was already booted and normal SSH accepted a public key, so no unlock was needed. |
+| `INFO ... already booted` | The target was already booted and normal macOS SSH accepted the login, so no unlock was needed. |
 | `FAILED ... still locked` | The password was rejected. |
 | `NOTE ... may still be booting` | Unlock was accepted, but normal SSH did not return within the verification window. |
 | `SECURITY ERROR` | SSH host-key verification failed. The client stopped without retrying. |

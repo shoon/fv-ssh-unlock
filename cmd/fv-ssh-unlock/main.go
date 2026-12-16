@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -235,7 +236,7 @@ func main() {
 				if !report.Available {
 					return fmt.Errorf("keyring credential provider is unavailable: %s", report.Details)
 				}
-				fmt.Printf("Enter password for %s@%s: ", terminalSafeInline(user), terminalSafeInline(host))
+				fmt.Fprintf(os.Stderr, "Enter password for %s@%s: ", terminalSafeInline(user), terminalSafeInline(host))
 				password, err := credentials.ReadPassword()
 				if err != nil {
 					return fmt.Errorf("error reading password: %w", err)
@@ -581,6 +582,7 @@ func main() {
 
 			atLeastOneSuccess := false
 			var failedDevices []string
+			var hostKeyFailures []string
 			for _, device := range devicesToUnlock {
 				credID := deviceCredentialID(device)
 				deviceStore, err := credentialStoreForDevice(device, allowUnsafeStorage)
@@ -604,7 +606,7 @@ func main() {
 					if verbose {
 						fmt.Printf("[verbose] failed to retrieve credential for %q: %s\n", terminalSafeInline(device.Name), terminalSafeInline(err.Error()))
 					}
-					fmt.Printf("Enter password for %s@%s: ", terminalSafeInline(device.User), terminalSafeInline(device.Host))
+					fmt.Fprintf(os.Stderr, "Enter password for %s@%s: ", terminalSafeInline(device.User), terminalSafeInline(device.Host))
 					password, err = credentials.ReadPassword()
 					if err != nil {
 						return fmt.Errorf("error reading password: %w", err)
@@ -619,6 +621,16 @@ func main() {
 					maxAttempts: maxAttempts, retryDelay: retryDelay, verifyWindow: verifyWindow, verbose: verbose,
 				})
 				if err != nil {
+					// A host-key mismatch concerns one device: its password was
+					// not sent, and every other device is checked against its
+					// own pinned key. Report it and go on to the rest. Anything
+					// else (a cancelled command) still ends the run.
+					if continuePastUnlockError(err, len(devicesToUnlock)) {
+						fmt.Printf("Skipping device '%s': %s\n", terminalSafeInline(device.Name), terminalSafeInline(err.Error()))
+						failedDevices = append(failedDevices, device.Name)
+						hostKeyFailures = append(hostKeyFailures, device.Name)
+						continue
+					}
 					return err
 				}
 				switch result.outcome {
@@ -637,6 +649,9 @@ func main() {
 				}
 			}
 
+			if len(hostKeyFailures) > 0 {
+				return fmt.Errorf("failed to unlock %d of %d selected device(s): %s: %w (%s)", len(failedDevices), len(devicesToUnlock), strings.Join(failedDevices, ", "), fvcore.ErrHostKeyMismatch, strings.Join(hostKeyFailures, ", "))
+			}
 			if len(failedDevices) > 0 {
 				return fmt.Errorf("failed to unlock %d of %d selected device(s): %s", len(failedDevices), len(devicesToUnlock), strings.Join(failedDevices, ", "))
 			}
@@ -717,10 +732,18 @@ func main() {
 			var indeterminateDevices []string
 			var failedDevices []string
 			reports := make([]statusReport, 0, len(targets))
-			for _, d := range targets {
+			// Probe every target before reporting any, a few at a time, so one
+			// unreachable Mac does not hold up the rest for its full timeout.
+			// Verbose output is per connection, so it stays sequential.
+			concurrency := statusProbeConcurrency
+			if verbose {
+				concurrency = 1
+			}
+			probes := probeStatuses(ctx, checker, targets, statusProbeTimeout, concurrency)
+			for i, d := range targets {
 				hostWithPort := deviceEndpoint(d)
-				st, _, perr := fvcore.CheckStatus(ctx, checker, hostWithPort, d.User, 15*time.Second)
-				report := statusReport{Name: d.Name, Endpoint: hostWithPort, CheckedAt: time.Now().UTC()}
+				st, perr := probes[i].status, probes[i].err
+				report := statusReport{Name: d.Name, Endpoint: hostWithPort, CheckedAt: probes[i].checkedAt}
 				switch {
 				case st == fvcore.StatusLocked:
 					report.State = "locked"
@@ -1124,7 +1147,7 @@ func unlockDeviceWithRetry(ctx context.Context, out io.Writer, client daemonSSHC
 			if previousUnacknowledgedAttempt {
 				terminalWritef(out, "VERIFIED: %s is booted after an earlier unlock attempt; the pre-boot success acknowledgement was not observed.\n", terminalSafeInline(device.Name))
 			} else {
-				terminalWritef(out, "INFO: %s is already booted; normal macOS SSH accepted a public key. No unlock was needed.\n", terminalSafeInline(device.Name))
+				terminalWritef(out, "INFO: %s is already booted; normal macOS SSH accepted the login. No unlock was needed.\n", terminalSafeInline(device.Name))
 			}
 			return unlockAttemptResult{outcome: unlockOutcomeUnlocked}, nil
 		case fvcore.StatusLocked:
@@ -1189,4 +1212,49 @@ func unlockDeviceWithRetry(ctx context.Context, out io.Writer, client daemonSSHC
 			return unlockAttemptResult{outcome: unlockOutcomeExhausted, lastError: res.Error}, nil
 		}
 	}
+}
+
+// continuePastUnlockError reports whether err, returned for one device of a
+// multi-device unlock, leaves the remaining devices safe to attempt. Only a
+// host-key mismatch qualifies: it is specific to that device's pinned key.
+func continuePastUnlockError(err error, selected int) bool {
+	return selected > 1 && errors.Is(err, fvcore.ErrHostKeyMismatch)
+}
+
+const (
+	// statusProbeTimeout bounds one password-free status probe.
+	statusProbeTimeout = 15 * time.Second
+	// statusProbeConcurrency is how many targets status probes at once.
+	statusProbeConcurrency = 8
+)
+
+// statusProbe is the result of one password-free probe.
+type statusProbe struct {
+	status    fvcore.DeviceStatus
+	err       error
+	checkedAt time.Time
+}
+
+// probeStatuses runs the password-free status probe against every target, at
+// most concurrency at a time, and returns the results in target order. It
+// sends no credential.
+func probeStatuses(ctx context.Context, checker fvcore.StatusChecker, targets []config.Device, timeout time.Duration, concurrency int) []statusProbe {
+	results := make([]statusProbe, len(targets))
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	slots := make(chan struct{}, concurrency)
+	var wait sync.WaitGroup
+	for i, target := range targets {
+		wait.Add(1)
+		slots <- struct{}{}
+		go func(i int, target config.Device) {
+			defer wait.Done()
+			defer func() { <-slots }()
+			status, _, err := fvcore.CheckStatus(ctx, checker, deviceEndpoint(target), target.User, timeout)
+			results[i] = statusProbe{status: status, err: err, checkedAt: time.Now().UTC()}
+		}(i, target)
+	}
+	wait.Wait()
+	return results
 }
