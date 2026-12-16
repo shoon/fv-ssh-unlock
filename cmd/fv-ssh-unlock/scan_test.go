@@ -7,6 +7,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/shoon/fv-ssh-unlock/internal/config"
+	"github.com/shoon/fv-ssh-unlock/pkg/fvcore"
 )
 
 const scanTestLockedBanner = "This system is locked. To unlock it, use a local\r\n" +
@@ -223,5 +225,21 @@ func TestPrintScanFindingsRendersEmptyAndDetailedResults(t *testing.T) {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("scan output missing %q:\n%s", want, rendered)
 		}
+	}
+}
+
+func TestScanAuthTraceKeepsABoundedPrefix(t *testing.T) {
+	var trace scanAuthTrace
+	if err := trace.add("This system is locked."); err != nil {
+		t.Fatal(err)
+	}
+	if err := trace.add(strings.Repeat("x", fvcore.MaxCapturedText)); !errors.Is(err, fvcore.ErrCapturedTextLimit) {
+		t.Fatalf("oversized text: %v", err)
+	}
+	if err := trace.add("more"); !errors.Is(err, fvcore.ErrCapturedTextLimit) {
+		t.Fatalf("text after the limit: %v", err)
+	}
+	if trace.Len() != fvcore.MaxCapturedText {
+		t.Fatalf("kept %d bytes", trace.Len())
 	}
 }

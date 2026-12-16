@@ -196,7 +196,7 @@ Compare the SHA256 fingerprint exactly, then enroll it:
 
 ```bash
 fv-ssh-unlock status my-mac \
-  --accept-new-host-key \
+  --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC' \
   --identity ~/.ssh/id_ed25519
 ```
 

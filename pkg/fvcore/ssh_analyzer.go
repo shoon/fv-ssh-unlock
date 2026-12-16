@@ -50,7 +50,16 @@ const (
 	transitionProbeInterval = 500 * time.Millisecond
 	transitionProbeTimeout  = 400 * time.Millisecond
 	transitionProbeFailures = 2
+	// MaxCapturedText bounds the banner and instruction text kept from one
+	// connection. The genuine pre-boot and success texts are a few hundred
+	// bytes; a server that keeps sending banners is cut off here instead of
+	// being read until the connection deadline.
+	MaxCapturedText = 16 << 10
 )
+
+// ErrCapturedTextLimit ends a handshake whose server sent more banner or
+// instruction text than MaxCapturedText.
+var ErrCapturedTextLimit = errors.New("server sent more banner text than is accepted")
 
 // normalizeBanner lowercases text and collapses all whitespace runs to single
 // spaces so matching is insensitive to line wrapping and CRLF.
@@ -149,14 +158,24 @@ type bannerBuf struct {
 	buf strings.Builder
 }
 
-func (b *bannerBuf) add(s string) {
+// add appends s and reports whether everything fit. Text past MaxCapturedText
+// is discarded.
+func (b *bannerBuf) add(s string) bool {
 	if s == "" {
-		return
+		return true
 	}
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	room := MaxCapturedText - b.buf.Len()
+	if len(s)+1 > room {
+		if room > 0 {
+			b.buf.WriteString(s[:room])
+		}
+		return false
+	}
 	b.buf.WriteString(s)
 	b.buf.WriteString("\n")
-	b.mu.Unlock()
+	return true
 }
 
 func (b *bannerBuf) String() string {
@@ -177,12 +196,18 @@ type authTrace struct {
 	passwordAnsweredSignal      chan struct{}
 	passwordPrompted            bool
 	passwordAnswered            bool
+	repromptedAfterAnswer       bool
 	successAfterAuth            bool
 	transportTransitionObserved bool
 }
 
-func (t *authTrace) addText(s string) {
-	t.banner.add(s)
+// addText records display text and returns ErrCapturedTextLimit once the
+// server has sent more than is kept, so the caller stops the handshake.
+func (t *authTrace) addText(s string) error {
+	if !t.banner.add(s) {
+		return ErrCapturedTextLimit
+	}
+	return nil
 }
 
 func (t *authTrace) output() string {
@@ -193,6 +218,11 @@ func (t *authTrace) recordPasswordPrompt(answer bool) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.passwordPrompted {
+		// A second Password: challenge after an answer is the server saying
+		// the first answer was not accepted.
+		if t.passwordAnswered {
+			t.repromptedAfterAnswer = true
+		}
 		return errors.New("unexpected repeated password challenge")
 	}
 	t.passwordPrompted = true
@@ -203,24 +233,34 @@ func (t *authTrace) recordPasswordPrompt(answer bool) error {
 	return nil
 }
 
-func (t *authTrace) recordResponseText(s, successMsg string) bool {
-	t.addText(s)
+// recordResponseText records a banner or info-only instruction and reports
+// whether the post-password success text has now been seen. The error is
+// ErrCapturedTextLimit when the server has sent more text than is kept; text
+// that arrived before the limit still counts.
+func (t *authTrace) recordResponseText(s, successMsg string) (bool, error) {
+	limitErr := t.addText(s)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.passwordAnswered {
+	if t.passwordAnswered && limitErr == nil {
 		t.postAuth.WriteString(s)
 		t.postAuth.WriteByte('\n')
 		if successSeen(t.postAuth.String(), successMsg) {
 			t.successAfterAuth = true
 		}
 	}
-	return t.successAfterAuth
+	return t.successAfterAuth, limitErr
 }
 
 func (t *authTrace) state() (prompted, answered, succeeded bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.passwordPrompted, t.passwordAnswered, t.successAfterAuth
+}
+
+func (t *authTrace) repromptSeen() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.repromptedAfterAnswer
 }
 
 func (t *authTrace) markTransportTransition() {
@@ -266,19 +306,24 @@ func (r *RealSSHClient) clientConfig(user, password, successMsg string, answerPa
 	kbd := ssh.KeyboardInteractive(func(_, instruction string, questions []string, echos []bool) ([]string, error) {
 		// Info-only request (e.g. the success banner); nothing to answer.
 		if len(questions) == 0 {
-			if trace.recordResponseText(instruction, successMsg) {
+			succeeded, err := trace.recordResponseText(instruction, successMsg)
+			if succeeded {
 				return nil, errUnlockSucceeded
 			}
-			return nil, nil
+			return nil, err
 		}
-		trace.addText(instruction)
+		if err := trace.addText(instruction); err != nil {
+			return nil, err
+		}
 		// The FileVault prompt is a single, non-echoed "Password:" question.
 		// Refuse anything else so a hostile or unexpected server can never
 		// harvest the password by asking a different question.
 		if len(questions) != 1 || len(echos) != 1 || echos[0] || !isPasswordPrompt(questions[0]) {
 			return nil, fmt.Errorf("unexpected keyboard-interactive challenge (%d questions)", len(questions))
 		}
-		trace.addText(questions[0])
+		if err := trace.addText(questions[0]); err != nil {
+			return nil, err
+		}
 		if err := trace.recordPasswordPrompt(answerPassword); err != nil {
 			return nil, err
 		}
@@ -302,10 +347,11 @@ func (r *RealSSHClient) clientConfig(user, password, successMsg string, answerPa
 		Auth:            auth,
 		HostKeyCallback: r.hostKeyCallback(),
 		BannerCallback: func(msg string) error {
-			if trace.recordResponseText(msg, successMsg) {
+			succeeded, err := trace.recordResponseText(msg, successMsg)
+			if succeeded {
 				return errUnlockSucceeded
 			}
-			return nil
+			return err
 		},
 		Timeout: r.dialTimeout(),
 	}
@@ -322,7 +368,13 @@ func (r *RealSSHClient) AnalyzePrompt(ctx context.Context, host, user, password,
 	out := trace.output()
 	promptedForPassword, passwordAnswered, successAfterAuth := trace.state()
 	if err != nil {
-		return r.classifyHandshakeErr(host, out, promptedForPassword, passwordAnswered, successAfterAuth, trace.transportTransitionSeen(), err)
+		return r.classifyHandshakeErr(host, out, handshakeEvidence{
+			promptedForPassword:         promptedForPassword,
+			passwordAnswered:            passwordAnswered,
+			repromptedAfterAnswer:       trace.repromptSeen(),
+			successAfterAuth:            successAfterAuth,
+			transportTransitionObserved: trace.transportTransitionSeen(),
+		}, err)
 	}
 
 	// A completed handshake means we reached a fully booted sshd. The machine
@@ -354,10 +406,11 @@ func (r *RealSSHClient) ProbeStatus(ctx context.Context, host, user string) (Dev
 			return StatusUnknown, out, fmt.Errorf("%w for %s: %w", ErrHostKeyMismatch, host, err)
 		}
 		// We aborted keyboard-interactive on purpose (errStatusProbe). Only the
-		// locked banner proves the pre-boot state: a fully booted sshd also
-		// offers a keyboard-interactive password prompt, so the prompt alone is
-		// not a discriminator.
-		if lockedSeen(out) {
+		// complete FileVault locked explanation proves the pre-boot state: a
+		// fully booted sshd also offers a keyboard-interactive password prompt,
+		// and its own Banner may say "system is locked", so neither the prompt
+		// nor that phrase alone is a discriminator.
+		if IsFileVaultLockedBanner(out) {
 			return StatusLocked, out, nil
 		}
 		if de := dialError(err); de != nil {
@@ -433,10 +486,20 @@ func (r *RealSSHClient) handshake(ctx context.Context, host string, cfg *ssh.Cli
 	return sshConn, chans, reqs, nil
 }
 
+// handshakeEvidence is what the authentication trace recorded before a
+// handshake ended with an error.
+type handshakeEvidence struct {
+	promptedForPassword         bool
+	passwordAnswered            bool
+	repromptedAfterAnswer       bool
+	successAfterAuth            bool
+	transportTransitionObserved bool
+}
+
 // classifyHandshakeErr turns a failed handshake into a DeviceStatus using the
 // decrypted banner text and typed error inspection, not string matching on
-// err.Error().
-func (r *RealSSHClient) classifyHandshakeErr(host, out string, promptedForPassword, passwordAnswered, successAfterAuth, transportTransitionObserved bool, err error) (DeviceStatus, string, error) {
+// err.Error() (with the one exception documented on serverRejectedAuth).
+func (r *RealSSHClient) classifyHandshakeErr(host, out string, seen handshakeEvidence, err error) (DeviceStatus, string, error) {
 	if isHostKeyError(err) {
 		return StatusUnknown, out, fmt.Errorf("%w for %s: %w", ErrHostKeyMismatch, host, err)
 	}
@@ -444,26 +507,52 @@ func (r *RealSSHClient) classifyHandshakeErr(host, out string, promptedForPasswo
 	// server then fails auth, disconnects, or keeps the connection open. It wins
 	// over a later transport timeout or cancellation because acceptance already
 	// happened. Host-key failures still take precedence above.
-	if successAfterAuth {
+	if seen.successAfterAuth {
 		r.logf("success banner detected; unlock succeeded")
 		return StatusUnlocked, out, nil
 	}
-	if passwordAnswered && transportTransitionObserved {
-		return StatusUnknown, out, fmt.Errorf("%w: SSH service became unavailable after password submission", ErrUnlockOutcomeUnknown)
-	}
-	if de := dialError(err); de != nil {
-		if passwordAnswered {
+	if seen.passwordAnswered {
+		// The password left this process. Only the server saying so makes this
+		// a rejected credential: an explicit authentication failure, or a
+		// repeated Password: challenge. Anything else (the connection ended,
+		// timed out, or was reset before either response) leaves the outcome
+		// unknown, and the caller verifies without sending the password again.
+		if seen.repromptedAfterAnswer || serverRejectedAuth(err) {
+			r.logf("server rejected the password; still locked")
+			return StatusLocked, out, ErrAuthFailed
+		}
+		if seen.transportTransitionObserved {
+			return StatusUnknown, out, fmt.Errorf("%w: SSH service became unavailable after password submission", ErrUnlockOutcomeUnknown)
+		}
+		if de := dialError(err); de != nil {
 			return StatusUnknown, out, fmt.Errorf("%w: %w", ErrUnlockOutcomeUnknown, de)
 		}
+		return StatusUnknown, out, fmt.Errorf("%w: the connection ended before the server answered: %w", ErrUnlockOutcomeUnknown, err)
+	}
+	if de := dialError(err); de != nil {
 		return StatusUnknown, out, de
 	}
-	// We answered the password prompt but did not see the success banner: the
-	// device is still locked (wrong password, or authentication ended).
-	if promptedForPassword {
-		r.logf("password prompt seen but no success banner; still locked")
+	// A password prompt was reached but not answered (the challenge was
+	// refused): nothing was submitted, so the device is still locked.
+	if seen.promptedForPassword {
+		r.logf("password prompt seen but not answered; still locked")
 		return StatusLocked, out, ErrAuthFailed
 	}
 	return StatusUnknown, out, err
+}
+
+// authMethodsExhausted is the text x/crypto/ssh puts in the error it returns
+// when the server answered every offered method with SSH_MSG_USERAUTH_FAILURE.
+// The library exports no typed error for this, so it is matched as text;
+// TestAnalyzePromptLockedWrongPassword pins it against the real library, and a
+// library that changed it would fail toward "outcome unknown", never toward a
+// false success.
+const authMethodsExhausted = "ssh: unable to authenticate"
+
+// serverRejectedAuth reports whether err is the server's own authentication
+// failure rather than a transport error.
+func serverRejectedAuth(err error) bool {
+	return err != nil && strings.Contains(err.Error(), authMethodsExhausted)
 }
 
 // watchSSHServiceTransition observes only TCP reachability; it never sends a
@@ -588,12 +677,6 @@ func successSeen(out, successMsg string) bool {
 // lockedBannerText is the normalized macOS pre-boot locked banner, used to
 // reject caller-supplied success messages that would also match it.
 const lockedBannerText = "this system is locked. to unlock it, use a local account name and password. once successfully unlocked, you will be able to connect normally."
-
-// lockedSeen reports whether the captured text contains the pre-boot locked
-// banner.
-func lockedSeen(out string) bool {
-	return strings.Contains(normalizeBanner(out), lockedPhrase)
-}
 
 // IsFileVaultLockedBanner reports whether decrypted SSH text contains the
 // complete, distinctive English FileVault locked explanation. A generic

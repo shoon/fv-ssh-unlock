@@ -280,8 +280,12 @@ func enrollCandidateFromTUI(ctx context.Context, output io.Writer, keys <-chan b
 	// already strips control runes at ingestion, but every print site in this
 	// package sanitizes independently so the guarantee does not depend on
 	// another package's ingestion rules.
-	terminalWritef(output, "\r\nOn the candidate Mac, run:\r\n  ssh-keygen -lf %s\r\nExpected candidate identity: %s\r\n",
-		terminalSafeInline(candidateHostKeyPath(candidate.KeyType)), terminalSafeInline(candidate.Fingerprint))
+	//
+	// Only an abbreviated fingerprint is shown before the prompt. The prompt
+	// exists so the operator reads the value on the Mac itself; printing the
+	// complete expected value here would let it be copied straight back.
+	terminalWritef(output, "\r\nOn the candidate Mac, run:\r\n  ssh-keygen -lf %s\r\nCandidate key (abbreviated): %s %s\r\n",
+		terminalSafeInline(candidateHostKeyPath(candidate.KeyType)), terminalSafeInline(candidate.KeyType), terminalSafeInline(abbreviatedFingerprint(candidate.Fingerprint)))
 	verified, err := promptRawLine(output, keys, "Enter the complete fingerprint displayed locally on the Mac")
 	if err != nil {
 		return err.Error()
@@ -544,6 +548,16 @@ func shortFingerprint(fingerprint string) string {
 		return fingerprint
 	}
 	return fingerprint[:18] + "…" + fingerprint[len(fingerprint)-7:]
+}
+
+// abbreviatedFingerprint shows enough of a fingerprint to tell candidates
+// apart, and never enough to reproduce it.
+func abbreviatedFingerprint(fingerprint string) string {
+	const shown = 14 // "SHA256:" plus seven characters
+	if len(fingerprint) <= shown {
+		return "…"
+	}
+	return fingerprint[:shown] + "…"
 }
 
 func relativeTime(value time.Time) string {

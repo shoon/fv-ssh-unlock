@@ -7,6 +7,7 @@ package fvcore
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -347,4 +348,127 @@ func mustHostKey(t *testing.T) ssh.PublicKey {
 	t.Helper()
 	ts := startTestServer(t, testServerConfig{})
 	return ts.hostKey
+}
+
+// A connection that ends after the password was sent, with no success banner
+// and no authentication failure from the server, is not a rejected password:
+// the outcome is unknown and the caller verifies without resubmitting.
+func TestAnalyzePromptDropAfterPasswordIsOutcomeUnknown(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{password: "s3cret", dropAfterPassword: true})
+	c := newClient(ts.fixedHostKey())
+
+	status, _, err := c.AnalyzePrompt(context.Background(), ts.addr, "user", "s3cret", "")
+	if !ts.receivedPassword("s3cret") {
+		t.Fatal("test server never received the password")
+	}
+	if status != StatusUnknown || !errors.Is(err, ErrUnlockOutcomeUnknown) {
+		t.Fatalf("drop after password: status=%v err=%v, want StatusUnknown and ErrUnlockOutcomeUnknown", status, err)
+	}
+	if errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("drop after password must not be reported as a rejected credential: %v", err)
+	}
+}
+
+// A second Password: challenge after an answer is the server rejecting it.
+func TestAnalyzePromptRepeatedPromptIsRejectedCredential(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{password: "s3cret", repeatPrompt: true})
+	c := newClient(ts.fixedHostKey())
+
+	status, _, err := c.AnalyzePrompt(context.Background(), ts.addr, "user", "wrong", "")
+	if status != StatusLocked || !errors.Is(err, ErrAuthFailed) {
+		t.Fatalf("repeated prompt: status=%v err=%v, want StatusLocked and ErrAuthFailed", status, err)
+	}
+}
+
+func TestClassifyHandshakeErrAfterPasswordSubmission(t *testing.T) {
+	client := &RealSSHClient{}
+	answered := handshakeEvidence{promptedForPassword: true, passwordAnswered: true}
+	for _, tc := range []struct {
+		name       string
+		seen       handshakeEvidence
+		err        error
+		wantStatus DeviceStatus
+		wantErr    error
+	}{
+		{"eof", answered, io.EOF, StatusUnknown, ErrUnlockOutcomeUnknown},
+		{"reset", answered, errors.New("read: connection reset by peer"), StatusUnknown, ErrUnlockOutcomeUnknown},
+		{"timeout", answered, context.DeadlineExceeded, StatusUnknown, ErrUnlockOutcomeUnknown},
+		{"server auth failure", answered, errors.New("ssh: handshake failed: ssh: unable to authenticate, attempted methods [none keyboard-interactive], no supported methods remain"), StatusLocked, ErrAuthFailed},
+		{"reprompt", handshakeEvidence{promptedForPassword: true, passwordAnswered: true, repromptedAfterAnswer: true}, errors.New("unexpected repeated password challenge"), StatusLocked, ErrAuthFailed},
+		{"nothing submitted", handshakeEvidence{}, io.EOF, StatusUnknown, io.EOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, err := client.classifyHandshakeErr("host", "", tc.seen, tc.err)
+			if status != tc.wantStatus || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("status=%v err=%v, want %v and %v", status, err, tc.wantStatus, tc.wantErr)
+			}
+		})
+	}
+}
+
+// A booted sshd whose own banner mentions a locked system must not be reported
+// as the FileVault pre-boot state: only the complete locked explanation is.
+func TestProbeStatusGenericLockedNoticeIsIndeterminate(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{
+		password: "s3cret",
+		banner:   "NOTICE: this system is locked down for maintenance. Authorized users only.",
+	})
+	c := newClient(ts.fixedHostKey())
+
+	status, _, err := c.ProbeStatus(context.Background(), ts.addr, "user")
+	if status == StatusLocked {
+		t.Fatalf("generic locked notice classified as FileVault locked (err=%v)", err)
+	}
+	if !errors.Is(err, ErrIndeterminate) {
+		t.Fatalf("expected ErrIndeterminate, got status=%v err=%v", status, err)
+	}
+	if len(ts.gotPass) != 0 {
+		t.Fatal("status probe sent a password")
+	}
+}
+
+// A server that sends far more banner text than the genuine pre-boot service
+// is cut off: the handshake ends, only a bounded prefix is kept, and no
+// password is sent.
+func TestOversizedBannerEndsTheHandshake(t *testing.T) {
+	ts := startTestServer(t, testServerConfig{
+		password:      "s3cret",
+		preAuthBanner: strings.Repeat("A", 8*MaxCapturedText),
+	})
+	c := newClient(ts.fixedHostKey())
+
+	status, out, err := c.ProbeStatus(context.Background(), ts.addr, "user")
+	if status != StatusUnknown || !errors.Is(err, ErrCapturedTextLimit) {
+		t.Fatalf("probe: status=%v err=%v, want StatusUnknown and ErrCapturedTextLimit", status, err)
+	}
+	if len(out) > MaxCapturedText {
+		t.Fatalf("probe kept %d bytes of banner text, limit is %d", len(out), MaxCapturedText)
+	}
+
+	status, out, err = c.AnalyzePrompt(context.Background(), ts.addr, "user", "s3cret", "")
+	if status != StatusUnknown || !errors.Is(err, ErrCapturedTextLimit) {
+		t.Fatalf("unlock: status=%v err=%v, want StatusUnknown and ErrCapturedTextLimit", status, err)
+	}
+	if len(out) > MaxCapturedText {
+		t.Fatalf("unlock kept %d bytes of banner text, limit is %d", len(out), MaxCapturedText)
+	}
+	if ts.receivedPassword("s3cret") {
+		t.Fatal("the password was sent after the banner limit was exceeded")
+	}
+}
+
+func TestBannerBufKeepsABoundedPrefix(t *testing.T) {
+	var b bannerBuf
+	if !b.add("locked") {
+		t.Fatal("short text was refused")
+	}
+	if b.add(strings.Repeat("x", MaxCapturedText)) {
+		t.Fatal("text past the limit was accepted")
+	}
+	if b.add("more") {
+		t.Fatal("text was accepted after the limit was reached")
+	}
+	if got := b.String(); len(got) != MaxCapturedText || !strings.HasPrefix(got, "locked\n") {
+		t.Fatalf("kept %d bytes", len(got))
+	}
 }

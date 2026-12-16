@@ -555,10 +555,10 @@ func mergeObservation(candidate *Candidate, observation Observation) {
 	candidate.FirstSeen = earlier(candidate.FirstSeen, observation.ObservedAt)
 	candidate.LastSeen = later(candidate.LastSeen, observation.ObservedAt)
 	if observation.Name != "" {
-		candidate.Names = addStringFold(candidate.Names, observation.Name)
+		candidate.Names = addStringFoldCapped(candidate.Names, observation.Name, MaxCandidateNames)
 	}
 	if observation.Hostname != "" {
-		candidate.Hostnames = addStringFold(candidate.Hostnames, observation.Hostname)
+		candidate.Hostnames = addStringFoldCapped(candidate.Hostnames, observation.Hostname, MaxCandidateHostnames)
 	}
 	if observation.Source != "" {
 		candidate.Sources = addString(candidate.Sources, observation.Source)
@@ -581,10 +581,10 @@ func mergeCandidates(target, source *Candidate) {
 	target.FirstSeen = earlier(target.FirstSeen, source.FirstSeen)
 	target.LastSeen = later(target.LastSeen, source.LastSeen)
 	for _, value := range source.Names {
-		target.Names = addStringFold(target.Names, value)
+		target.Names = addStringFoldCapped(target.Names, value, MaxCandidateNames)
 	}
 	for _, value := range source.Hostnames {
-		target.Hostnames = addStringFold(target.Hostnames, value)
+		target.Hostnames = addStringFoldCapped(target.Hostnames, value, MaxCandidateHostnames)
 	}
 	for _, value := range source.Sources {
 		target.Sources = addString(target.Sources, value)
@@ -614,6 +614,17 @@ func mergeEndpoint(candidate *Candidate, incoming Endpoint) {
 		}
 	}
 	candidate.Endpoints = append(candidate.Endpoints, incoming)
+	// Keep the most recently seen endpoints. The loop also trims a candidate
+	// loaded from a store written before the limit existed.
+	for len(candidate.Endpoints) > MaxCandidateEndpoints {
+		oldest := 0
+		for i := range candidate.Endpoints {
+			if candidate.Endpoints[i].LastSeen.Before(candidate.Endpoints[oldest].LastSeen) {
+				oldest = i
+			}
+		}
+		candidate.Endpoints = append(candidate.Endpoints[:oldest], candidate.Endpoints[oldest+1:]...)
+	}
 	sort.Slice(candidate.Endpoints, func(i, j int) bool {
 		if candidate.Endpoints[i].Address == candidate.Endpoints[j].Address {
 			return candidate.Endpoints[i].Port < candidate.Endpoints[j].Port
@@ -811,11 +822,16 @@ func addString(values []string, value string) []string {
 	return append(values, value)
 }
 
-func addStringFold(values []string, value string) []string {
+// addStringFoldCapped adds value unless an equal value (ignoring case) is
+// already present or limit values are held.
+func addStringFoldCapped(values []string, value string, limit int) []string {
 	for _, existing := range values {
 		if strings.EqualFold(existing, value) {
 			return values
 		}
+	}
+	if len(values) >= limit {
+		return values
 	}
 	return append(values, value)
 }

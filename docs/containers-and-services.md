@@ -254,7 +254,7 @@ it with the fingerprint reported by this next command, and only then accept it:
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
 docker exec "$CONTROLLER_ID" /fv-ssh-unlock status m4alpha \
-  --accept-new-host-key \
+  --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC' \
   --identity /run/secrets/macos-ssh-identity
 ```
 
@@ -344,7 +344,7 @@ docker compose -f deploy/docker-compose.yml run --rm fv-ssh-unlock \
 
 docker compose -f deploy/docker-compose.yml run --rm fv-ssh-unlock \
   status m4alpha \
-  --accept-new-host-key \
+  --accept-new-host-key 'SHA256:FINGERPRINT_READ_ON_THE_MAC' \
   --identity /run/secrets/macos-ssh-identity
 ```
 
