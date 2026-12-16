@@ -60,7 +60,7 @@ settings.
 
 ```bash
 IMAGE=shoonimages/fv-ssh-unlock
-TAG=v0.2.1
+TAG=v0.3.0
 
 DIGEST="$(docker buildx imagetools inspect "$IMAGE:$TAG" \
   --format '{{.Manifest.Digest}}')"
