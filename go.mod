@@ -5,8 +5,9 @@ go 1.26.12
 require (
 	github.com/grandcat/zeroconf v1.0.0
 	github.com/spf13/cobra v1.10.2
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 )
@@ -18,5 +19,4 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
-	golang.org/x/net v0.64.0 // indirect
 )

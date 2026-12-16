@@ -14,6 +14,33 @@
     create_home: false
     shell: /usr/sbin/nologin
 
+- name: Require the expected controller binary checksum
+  ansible.builtin.assert:
+    that:
+      - fv_ssh_unlock_binary_sha256 is string
+      - fv_ssh_unlock_binary_sha256 is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      Set fv_ssh_unlock_binary_sha256 to the SHA-256 of the binary, taken from
+      the release's signed checksums file (or from your own build).
+
+- name: Read the controller binary checksum
+  ansible.builtin.stat:
+    path: "{{ fv_ssh_unlock_binary_source }}"
+    checksum_algorithm: sha256
+    get_checksum: true
+  delegate_to: localhost
+  become: false
+  register: fv_ssh_unlock_binary_stat
+
+- name: Verify the controller binary checksum
+  ansible.builtin.assert:
+    that:
+      - fv_ssh_unlock_binary_stat.stat.exists
+      - fv_ssh_unlock_binary_stat.stat.checksum == fv_ssh_unlock_binary_sha256
+    fail_msg: >-
+      {{ fv_ssh_unlock_binary_source }} does not have the expected SHA-256;
+      refusing to install it.
+
 - name: Install verified controller binary
   ansible.builtin.copy:
     src: "{{ fv_ssh_unlock_binary_source }}"

@@ -430,6 +430,10 @@ multicast name works. Name resolution and Bonjour service discovery are
 independent, so either can work without the other. Pre-boot can also lose both
 while TCP/22 remains reachable at a reserved address.
 
+If the Mac has no reserved address, add MAC address hints and a locate CIDR
+so `unlock` can find it by its pinned host key. See
+[Locate a Mac whose address changed](discovery-and-scanning.md#locate-a-mac-whose-address-changed).
+
 ## Configuration is rejected
 
 The parser refuses symbolic links, oversized files, unknown JSON fields,

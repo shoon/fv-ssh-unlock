@@ -72,6 +72,19 @@ A basic foreground invocation is:
 fv-ssh-unlock daemon --identity /path/to/dedicated_ed25519
 ```
 
+Automatic unlock needs an SSH identity that every managed Mac authorizes for
+normal macOS SSH. The daemon treats a lock episode as finished only when it has
+seen the Mac `booted`, and the only proof of `booted` is a successful public-key
+login. Without a usable identity the first unlock still happens, but the
+episode never closes, so the next time the Mac restarts it is not unlocked and
+nothing is reported as failed. The daemon logs `daemon.identity_missing` at
+startup when automatic unlock is enabled and no identity loaded (`daemon --once`
+prints the same warning on stderr). It cannot tell whether a loaded key is
+authorized on the Mac: confirm that with
+`fv-ssh-unlock status <name> --identity <path>`, which must report `booted`.
+The packaged systemd unit does not pass `--identity`; add it with a drop-in as
+shown in [Containers and services](containers-and-services.md).
+
 The daemon polls each configured device immediately and then on its independent
 schedule. Normal polling defaults to 30 seconds; a device in `booting` or
 `unlocking` is checked every 5 seconds. At most four device operations run at

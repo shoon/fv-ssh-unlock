@@ -63,6 +63,7 @@ container to recover explicitly authorized Macs after a power event.
 | --- | --- | --- |
 | `discover` | Lists booted hosts advertising SSH through Bonjour. | Build an inventory before restarting a Mac. |
 | `scan` | Checks TCP/22 in an explicit IPv4 CIDR without sending credentials. | Find a pre-boot Mac that is no longer advertising Bonjour. |
+| `locate` | Finds where configured Macs answer now, by their pinned host key. | Reach a Mac whose DHCP address or `.local` name changed at the FileVault screen. |
 | `config add` | Saves a target's address, port, local user, and credential source. | Refer to known Macs by short names. |
 | `config list`, `show`, `remove` | Manages saved targets. | Use the same client for one Mac or a lab fleet. |
 | `credentials providers` | Reports which credential providers are built, available, and secure in the current environment. | Detect keyring, service-secret delivery, and future TPM2 support before configuring automation. |

@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `unlock` and `status` can find a Mac whose address changed. A target with
+  MAC address hints (`config add --mac`) or a locate range
+  (`config add --locate-cidr`) is searched for by its pinned SSH host key when
+  the configured host does not present it: first at ARP entries matching a MAC
+  hint, then across the range, with a second probe of addresses that missed
+  the first pass. The password is still sent only to a server holding the
+  target's pinned key, and no key is enrolled for the new address.
+- `locate` reports where configured targets currently answer, without
+  credentials.
+
 ### Changed
 
 - `status --accept-new-host-key` now takes the SHA256 fingerprint you verified
@@ -14,6 +26,15 @@ All notable changes to this project are documented here.
 - The TUI shows only an abbreviated candidate fingerprint before asking for
   the fingerprint read on the Mac, so the expected value cannot be copied back
   into its own verification prompt.
+- `status` probes its targets a few at a time, so several unreachable Macs no
+  longer each cost a full timeout in turn. `--verbose` stays sequential.
+- `unlock` with several devices continues past a device whose host key does
+  not match, reports it at the end, and still exits unsuccessfully. It used to
+  stop at the first such device and skip the rest.
+- Password prompts are written to stderr, so piped stdout holds only results.
+- The Ansible example role requires `fv_ssh_unlock_binary_sha256` and refuses
+  to install a binary that does not match it.
+- Updated `github.com/zalando/go-keyring` to v0.2.9.
 
 ### Fixed
 
@@ -34,6 +55,20 @@ All notable changes to this project are documented here.
 - Banner and instruction text kept from one connection is limited to 16 KiB,
   and a server that sends more ends the probe. A host in a scanned range could
   keep sending banners until the connection deadline.
+- The previously unused `mac_address` field now accepts a comma-separated list
+  and is used as a locate hint.
+- The daemon warns at startup (`daemon.identity_missing`) when automatic
+  unlock is enabled and no SSH identity loaded. In that configuration each
+  device was unlocked once and never again, with nothing logged.
+- `unlock` no longer says a public key was accepted when it finds a Mac
+  already booted; the login may have completed another way.
+
+### Documentation
+
+- Automatic unlock requires an SSH identity the Macs authorize; the daemon
+  guide now says so and why.
+- The container and service guides restrict the verification key in
+  `authorized_keys` with `restrict,command="/usr/bin/true"`.
 
 ## [0.2.1] - 2026-12-11
 

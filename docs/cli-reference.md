@@ -31,6 +31,7 @@ snapshots.
 | `fv-ssh-unlock credentials providers` | Report provider build, availability, persistence, and security status for this machine. |
 | `fv-ssh-unlock discover` | List booted hosts advertising SSH through Bonjour. It does not connect or test FileVault. |
 | `fv-ssh-unlock scan --cidr CIDR` | Actively find SSH servers, public key fingerprints, pinned-target matches, and password-free banner evidence. |
+| `fv-ssh-unlock locate [name...]` | Find where configured targets answer now, by their pinned host key, without sending a password. |
 | `fv-ssh-unlock status [name...]` | Check state without sending a password. No names means all targets. |
 | `fv-ssh-unlock unlock [name...]` | Unlock named targets; use `--all` explicitly for every target. |
 | `fv-ssh-unlock daemon` | Continuously monitor devices, apply safe automatic-unlock policy, and serve the local control API. |
@@ -66,6 +67,8 @@ is omitted, the host value is used as the device name.
 | `--credential-file <reference>` | none | Absolute path or `systemd:<name>` reference for the externally managed `file` source. |
 | `--allow-unsafe-credential-storage` | off | Permit an unverified plaintext disk credential file for this command only. |
 | `--auto-unlock` | off | Authorize the daemon to unlock this device after definitive FileVault detection. |
+| `--mac <address>` | none | MAC address the Mac may use; a hint for finding it after its IP address changes. Repeatable. |
+| `--locate-cidr <range>` | none | IPv4 range, at most 4096 addresses, swept without credentials for the target's pinned host key. |
 
 Examples:
 
@@ -158,6 +161,24 @@ fv-ssh-unlock scan --cidr CIDR [flags]
 The scan never loads or sends a credential or private identity key. It never
 enrolls a host key or changes configuration.
 
+## `locate`
+
+```text
+fv-ssh-unlock locate [name...] [flags]
+fv-ssh-unlock locate --all
+```
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--all` | off | Locate every configured target. Cannot be combined with names. |
+| `--locate-timeout <duration>` | `3s` | TCP and SSH timeout for each probed address. |
+
+A target is reported only at an address whose SSH server presents a host key
+already pinned for it. The configured host is tried first, then addresses whose
+ARP entry matches a `--mac` hint, then the target's `--locate-cidr` range.
+`locate` never sends a password, offers a private key, or enrolls a key. See
+[Locate a Mac whose address changed](discovery-and-scanning.md#locate-a-mac-whose-address-changed).
+
 ## `status`
 
 ```text
@@ -172,6 +193,7 @@ fv-ssh-unlock status [name...] [flags]
 | `--require-known` | off | Exit unsuccessfully when any reachable target remains indeterminate. |
 | `--verbose` | off | Print sanitized diagnostic detail. |
 | `--json` | off | Emit the versioned device-state report as JSON. |
+| `--locate-timeout <duration>` | `3s` | Per-address timeout when locating a target that has MAC or locate-CIDR hints. |
 
 `status` never loads or sends the FileVault password. Without `--identity`, it
 tries keys from `ssh-agent` and regular standard identity files such as
@@ -196,6 +218,7 @@ fv-ssh-unlock unlock [name...] [flags]
 | `--verify-timeout <duration>` | `5m` | Time to wait for normal macOS SSH after acceptance. |
 | `--verbose` | off | Print sanitized SSH and diagnostic detail. |
 | `--allow-unsafe-credential-storage` | off | Permit reading an unverified plaintext disk credential file for this command only. |
+| `--locate-timeout <duration>` | `3s` | Per-address timeout when locating a target that has MAC or locate-CIDR hints. |
 
 At least one target name or `--all` is required. Before connecting, a named
 multi-target invocation verifies that every name exists and is unique.

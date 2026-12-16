@@ -1300,3 +1300,42 @@ func TestCandidateIgnoreAndRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("enroll of an ignored candidate = %d %s", response.Code, response.Body.String())
 	}
 }
+
+func TestDaemonWarnsWhenAutoUnlockHasNoIdentity(t *testing.T) {
+	configured := []config.Device{
+		{Name: "m4alpha", AutoUnlock: true},
+		{Name: "manual"},
+		{Name: "m4beta", AutoUnlock: true},
+	}
+	names := autoUnlockDeviceNames(configured)
+	if strings.Join(names, ",") != "m4alpha,m4beta" {
+		t.Fatalf("automatic-unlock devices = %v", names)
+	}
+
+	var logs, stderr bytes.Buffer
+	logger := newDaemonLogger(&logs, daemonOptions{logFormat: "json"})
+	if !warnAutoUnlockWithoutIdentity(logger, &stderr, false, names, 0) {
+		t.Fatal("no warning without an identity")
+	}
+	if !strings.Contains(logs.String(), `"event":"daemon.identity_missing"`) || !strings.Contains(logs.String(), `"level":"WARN"`) ||
+		!strings.Contains(logs.String(), "m4alpha,m4beta") || stderr.Len() != 0 {
+		t.Fatalf("log = %q stderr = %q", logs.String(), stderr.String())
+	}
+
+	// One-pass mode prints JSON on its output; the warning must not join it.
+	logs.Reset()
+	if !warnAutoUnlockWithoutIdentity(logger, &stderr, true, names, 0) {
+		t.Fatal("no warning in one-pass mode")
+	}
+	if logs.Len() != 0 || !strings.Contains(stderr.String(), "warning: no SSH identity is loaded") || !strings.Contains(stderr.String(), "m4alpha, m4beta") {
+		t.Fatalf("log = %q stderr = %q", logs.String(), stderr.String())
+	}
+
+	stderr.Reset()
+	if warnAutoUnlockWithoutIdentity(logger, &stderr, false, names, 1) || warnAutoUnlockWithoutIdentity(logger, &stderr, false, nil, 0) {
+		t.Fatal("warned although an identity was loaded or no device uses automatic unlock")
+	}
+	if logs.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("unexpected output: log = %q stderr = %q", logs.String(), stderr.String())
+	}
+}

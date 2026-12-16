@@ -9,6 +9,9 @@ all:
           ansible_user: pi
           # This example is run from a source checkout after ./build.sh.
           fv_ssh_unlock_binary_source: "{{ playbook_dir }}/../../dist/fv-ssh-unlock"
+          # Required. Replace with the output of
+          # `shasum -a 256 dist/fv-ssh-unlock`, or the release checksum.
+          fv_ssh_unlock_binary_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
           # Provision these encrypted blobs on the controller before running
           # the role. No plaintext credential belongs in inventory.
           fv_ssh_unlock_systemd_credentials:

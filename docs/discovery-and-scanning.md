@@ -15,6 +15,7 @@ use different mechanisms and answer different questions.
 - [Active IPv4 scanning](#active-ipv4-scanning)
 - [What banner evidence proves](#what-banner-evidence-proves)
 - [Pinned host-key matching](#pinned-host-key-matching)
+- [Locate a Mac whose address changed](#locate-a-mac-whose-address-changed)
 - [Scan options and safety](#scan-options-and-safety)
 
 ## Choose the right network check
@@ -26,6 +27,7 @@ use different mechanisms and answer different questions.
 | Test TCP/22 | Uses `nc`, `Test-NetConnection`, or another connection check. | Something accepts connections at the address and port. It does not identify FileVault. |
 | `scan` | Connects to TCP/22 in an explicit IPv4 CIDR and performs a password-free SSH handshake. | Which addresses answer SSH, their public host-key fingerprints, and limited banner evidence. |
 | `status` | Connects to one configured target and verifies its pinned SSH key. | A locked banner, accepted public key, or conservative `indeterminate` state. |
+| `locate` | Probes the configured host, MAC-matched ARP entries, and an optional per-target CIDR without credentials. | Which address currently presents the target's pinned host key. |
 
 ## Bonjour discovery
 
@@ -219,6 +221,63 @@ A match proves that the server holds the private key corresponding to the
 pinned public key. It separately reports the available state evidence. A match
 with `Password prompt; state indeterminate` identifies the known target but
 does not claim to distinguish pre-boot from booted password-only SSH.
+
+## Locate a Mac whose address changed
+
+A Mac at the FileVault screen stops answering Bonjour and `.local` lookups, and
+without a DHCP reservation it can come back on a different address. Give the
+target hints for finding it again:
+
+```bash
+fv-ssh-unlock config add lab-mac --host lab-mac.local --user unlockuser \
+  --mac 00:00:5e:00:53:01 --mac 00:00:5e:00:53:02 \
+  --locate-cidr 192.168.1.0/24
+```
+
+Existing targets can gain the same `mac_address` (comma-separated) and
+`locate_cidr` fields through `config export` and `config apply`.
+
+For a target with hints, `unlock` and `status` first check that its pinned key
+still answers at the configured host. If it does not, they read the client's
+ARP table and probe addresses whose MAC address matches a hint, then sweep the
+`locate_cidr` range with the same password-free probe as `scan`. The sweep is
+followed by a second probe of every address that gained an ARP entry but did
+not answer, because a Wi-Fi Mac in power save can miss the first probe.
+
+MAC hints depend on the client's ARP table. macOS was observed to return an
+empty table to a client started by some parent processes, such as a Python
+automation runner, while TCP connections still worked. Configure a locate CIDR
+as well when the client runs unattended.
+
+Only the pinned host key identifies the Mac. A matching MAC address, name, or
+ARP entry never authorizes anything: ARP can be spoofed, and a Mac using a
+private Wi-Fi address can present a different MAC address in pre-boot. The
+unlock connection to the located address verifies the key against the
+target's own pinned entry, so the password is sent only to a server holding
+that key, and no key is enrolled for the new address. An address that presents
+a different key, including a stale configured address now used by another
+device, is skipped without sending anything, and the error lists the keys seen
+at MAC-matched addresses. Use `locate` to check the result without unlocking:
+
+```bash
+fv-ssh-unlock locate --all
+```
+
+Enroll the key while the Mac is booted, as described above. macOS keeps the
+public keys that the pre-boot server uses under
+`/System/Volumes/Preboot/<UUID>/var/db/sshd/`. On a Mac mini checked for this
+guide they were identical to `/etc/ssh/ssh_host_*_key.pub`. Compare them on
+the booted Mac before relying on a key pinned while booted:
+
+```bash
+sudo sh -c 'for f in /System/Volumes/Preboot/*/var/db/sshd/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done'
+```
+
+Each connection negotiates a single host-key type, and enrollment pins only
+the key that was negotiated. Locate matches any key pinned for the target, so
+if you add the Mac's other public keys from `/etc/ssh/ssh_host_*_key.pub`
+(copied over a channel you already trust) to `known_hosts` under the same host,
+a server offering a different key type is still recognized.
 
 ## Scan options and safety
 

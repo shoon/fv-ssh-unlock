@@ -236,11 +236,19 @@ func collectActiveScan(ctx context.Context, addresses []netip.Addr, port int, us
 }
 
 func probeScanTarget(parent context.Context, address netip.Addr, port int, user string, timeout time.Duration) (scanFinding, bool) {
-	finding := scanFinding{address: address, port: port, match: "-"}
+	finding, open := probeScanEndpoint(parent, net.JoinHostPort(address.String(), strconv.Itoa(port)), user, timeout)
+	finding.address = address
+	finding.port = port
+	return finding, open
+}
+
+// probeScanEndpoint performs the password-free observation against a
+// host:port endpoint, which may name a host rather than an address.
+func probeScanEndpoint(parent context.Context, endpoint string, user string, timeout time.Duration) (scanFinding, bool) {
+	finding := scanFinding{match: "-"}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	endpoint := net.JoinHostPort(address.String(), strconv.Itoa(port))
 	dialer := &net.Dialer{Timeout: timeout}
 	base, err := dialer.DialContext(ctx, "tcp", endpoint)
 	if err != nil {
@@ -248,6 +256,10 @@ func probeScanTarget(parent context.Context, address netip.Addr, port int, user 
 	}
 	defer func() { _ = base.Close() }()
 	_ = base.SetDeadline(time.Now().Add(timeout))
+	if remote, err := netip.ParseAddrPort(base.RemoteAddr().String()); err == nil {
+		finding.address = remote.Addr().Unmap()
+		finding.port = int(remote.Port())
+	}
 
 	captured := &identificationCaptureConn{Conn: base}
 	trace := &scanAuthTrace{}

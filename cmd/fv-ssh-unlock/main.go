@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -144,6 +145,8 @@ func main() {
 			credentialFile, _ := cmd.Flags().GetString("credential-file")
 			allowUnsafeStorage, _ := cmd.Flags().GetBool("allow-unsafe-credential-storage")
 			autoUnlock, _ := cmd.Flags().GetBool("auto-unlock")
+			macHints, _ := cmd.Flags().GetStringSlice("mac")
+			locateCIDR, _ := cmd.Flags().GetString("locate-cidr")
 
 			if user == "" {
 				return fmt.Errorf("--user flag is required")
@@ -211,6 +214,8 @@ func main() {
 				Cred:             cred,
 				CredentialSource: credentials.ProviderRuntime,
 				SuccessMessage:   successMsg,
+				MACAddress:       strings.Join(macHints, ","),
+				LocateCIDR:       locateCIDR,
 			}
 			if err := config.ValidateDevice(preflight); err != nil {
 				return err
@@ -231,7 +236,7 @@ func main() {
 				if !report.Available {
 					return fmt.Errorf("keyring credential provider is unavailable: %s", report.Details)
 				}
-				fmt.Printf("Enter password for %s@%s: ", terminalSafeInline(user), terminalSafeInline(host))
+				fmt.Fprintf(os.Stderr, "Enter password for %s@%s: ", terminalSafeInline(user), terminalSafeInline(host))
 				password, err := credentials.ReadPassword()
 				if err != nil {
 					return fmt.Errorf("error reading password: %w", err)
@@ -306,6 +311,8 @@ func main() {
 				CredentialSource: credentialSource,
 				CredentialRef:    credentialRef,
 				SuccessMessage:   successMsg,
+				MACAddress:       strings.Join(macHints, ","),
+				LocateCIDR:       locateCIDR,
 				AutoUnlock:       autoUnlock,
 			}
 			if err := config.ValidateDevice(d); err != nil {
@@ -334,6 +341,8 @@ func main() {
 	addCmd.Flags().String("credential-source", "auto", "Credential source: auto, runtime, keyring, or file")
 	addCmd.Flags().String("credential-file", "", "Absolute path or systemd:<name> reference for an externally managed credential file")
 	addCmd.Flags().Bool("allow-unsafe-credential-storage", false, "Allow an unverified plaintext credential file for this command only")
+	addCmd.Flags().StringSlice("mac", nil, "MAC address the Mac may use on the network, as a hint for finding it after its address changes (repeatable)")
+	addCmd.Flags().String("locate-cidr", "", "IPv4 range to sweep, without credentials, for the device's pinned host key when the host does not answer with it")
 	addCmd.Flags().Bool("auto-unlock", false, "Allow the persistent daemon to unlock this device after conclusively detecting FileVault pre-boot")
 
 	removeCmd := &cobra.Command{
@@ -488,6 +497,12 @@ func main() {
 			fmt.Printf("Endpoint: %s\n", terminalSafeInline(deviceEndpoint(*d)))
 			fmt.Printf("SSH user: %s\n", terminalSafeInline(d.User))
 			fmt.Printf("Credential: %s\n", credentialSourceLabel(*d))
+			if d.MACAddress != "" {
+				fmt.Printf("MAC address hints: %s\n", terminalSafeInline(d.MACAddress))
+			}
+			if d.LocateCIDR != "" {
+				fmt.Printf("Locate CIDR: %s\n", terminalSafeInline(d.LocateCIDR))
+			}
 			fmt.Printf("Automatic unlock: %t\n", d.AutoUnlock)
 			return nil
 		},
@@ -545,7 +560,11 @@ func main() {
 			if noVerify, _ := cmd.Flags().GetBool("no-verify"); noVerify {
 				verifyWindow = 0
 			}
-			client, err := newSSHClient(verbose, insecure, "", identityFiles, defaultDialTimeout)
+			baseClient, err := newSSHClient(verbose, insecure, "", identityFiles, defaultDialTimeout)
+			if err != nil {
+				return err
+			}
+			client, err := locatingClientFor(cmd, baseClient, devicesToUnlock)
 			if err != nil {
 				return err
 			}
@@ -563,6 +582,7 @@ func main() {
 
 			atLeastOneSuccess := false
 			var failedDevices []string
+			var hostKeyFailures []string
 			for _, device := range devicesToUnlock {
 				credID := deviceCredentialID(device)
 				deviceStore, err := credentialStoreForDevice(device, allowUnsafeStorage)
@@ -586,7 +606,7 @@ func main() {
 					if verbose {
 						fmt.Printf("[verbose] failed to retrieve credential for %q: %s\n", terminalSafeInline(device.Name), terminalSafeInline(err.Error()))
 					}
-					fmt.Printf("Enter password for %s@%s: ", terminalSafeInline(device.User), terminalSafeInline(device.Host))
+					fmt.Fprintf(os.Stderr, "Enter password for %s@%s: ", terminalSafeInline(device.User), terminalSafeInline(device.Host))
 					password, err = credentials.ReadPassword()
 					if err != nil {
 						return fmt.Errorf("error reading password: %w", err)
@@ -601,6 +621,16 @@ func main() {
 					maxAttempts: maxAttempts, retryDelay: retryDelay, verifyWindow: verifyWindow, verbose: verbose,
 				})
 				if err != nil {
+					// A host-key mismatch concerns one device: its password was
+					// not sent, and every other device is checked against its
+					// own pinned key. Report it and go on to the rest. Anything
+					// else (a cancelled command) still ends the run.
+					if continuePastUnlockError(err, len(devicesToUnlock)) {
+						fmt.Printf("Skipping device '%s': %s\n", terminalSafeInline(device.Name), terminalSafeInline(err.Error()))
+						failedDevices = append(failedDevices, device.Name)
+						hostKeyFailures = append(hostKeyFailures, device.Name)
+						continue
+					}
 					return err
 				}
 				switch result.outcome {
@@ -619,6 +649,9 @@ func main() {
 				}
 			}
 
+			if len(hostKeyFailures) > 0 {
+				return fmt.Errorf("failed to unlock %d of %d selected device(s): %s: %w (%s)", len(failedDevices), len(devicesToUnlock), strings.Join(failedDevices, ", "), fvcore.ErrHostKeyMismatch, strings.Join(hostKeyFailures, ", "))
+			}
 			if len(failedDevices) > 0 {
 				return fmt.Errorf("failed to unlock %d of %d selected device(s): %s", len(failedDevices), len(devicesToUnlock), strings.Join(failedDevices, ", "))
 			}
@@ -640,6 +673,7 @@ func main() {
 	unlockCmd.Flags().Duration("verify-timeout", 5*time.Minute, "How long to wait after unlocking for the device to boot and answer SSH normally")
 	unlockCmd.Flags().Bool("no-verify", false, "Skip post-unlock verification (report success as soon as the unlock is accepted)")
 	unlockCmd.Flags().Bool("allow-unsafe-credential-storage", false, "Allow reading an unverified plaintext credential file for this command only")
+	unlockCmd.Flags().Duration("locate-timeout", defaultLocateTimeout, "Per-address timeout when locating a device by its MAC address or locate CIDR")
 
 	statusCmd := &cobra.Command{
 		Use:   "status [name...]",
@@ -689,14 +723,30 @@ func main() {
 			if err != nil {
 				return err
 			}
+			var checker fvcore.StatusChecker = client
+			if acceptNew == "" {
+				// Enrollment must talk to the configured endpoint itself.
+				checker, err = locatingClientFor(cmd, client, targets)
+				if err != nil {
+					return err
+				}
+			}
 			ctx := cmd.Context()
 			var indeterminateDevices []string
 			var failedDevices []string
 			reports := make([]statusReport, 0, len(targets))
-			for _, d := range targets {
+			// Probe every target before reporting any, a few at a time, so one
+			// unreachable Mac does not hold up the rest for its full timeout.
+			// Verbose output is per connection, so it stays sequential.
+			concurrency := statusProbeConcurrency
+			if verbose {
+				concurrency = 1
+			}
+			probes := probeStatuses(ctx, checker, targets, statusProbeTimeout, concurrency)
+			for i, d := range targets {
 				hostWithPort := deviceEndpoint(d)
-				st, _, perr := fvcore.CheckStatus(ctx, client, hostWithPort, d.User, 15*time.Second)
-				report := statusReport{Name: d.Name, Endpoint: hostWithPort, CheckedAt: time.Now().UTC()}
+				st, perr := probes[i].status, probes[i].err
+				report := statusReport{Name: d.Name, Endpoint: hostWithPort, CheckedAt: probes[i].checkedAt}
 				switch {
 				case st == fvcore.StatusLocked:
 					report.State = "locked"
@@ -771,8 +821,9 @@ func main() {
 	statusCmd.Flags().StringSlice("identity", nil, "Private key used to prove normal macOS is booted (repeatable; defaults to standard ~/.ssh identities)")
 	statusCmd.Flags().Bool("require-known", false, "Exit unsuccessfully if any reachable device remains indeterminate")
 	statusCmd.Flags().Bool("json", false, "Emit a stable machine-readable JSON report")
+	statusCmd.Flags().Duration("locate-timeout", defaultLocateTimeout, "Per-address timeout when locating a device by its MAC address or locate CIDR")
 
-	rootCmd.AddCommand(cfgCmd, unlockCmd, statusCmd, newCredentialsCommand(), newDiscoverCommand(), newScanCommand(), newDaemonCommand(), newTUICommand(), newHealthcheckCommand())
+	rootCmd.AddCommand(cfgCmd, unlockCmd, statusCmd, newCredentialsCommand(), newDiscoverCommand(), newScanCommand(), newLocateCommand(), newDaemonCommand(), newTUICommand(), newHealthcheckCommand())
 
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", terminalSafeInline(err.Error()))
@@ -1099,7 +1150,7 @@ func unlockDeviceWithRetry(ctx context.Context, out io.Writer, client daemonSSHC
 			if previousUnacknowledgedAttempt {
 				terminalWritef(out, "VERIFIED: %s is booted after an earlier unlock attempt; the pre-boot success acknowledgement was not observed.\n", terminalSafeInline(device.Name))
 			} else {
-				terminalWritef(out, "INFO: %s is already booted; normal macOS SSH accepted a public key. No unlock was needed.\n", terminalSafeInline(device.Name))
+				terminalWritef(out, "INFO: %s is already booted; normal macOS SSH accepted the login. No unlock was needed.\n", terminalSafeInline(device.Name))
 			}
 			return unlockAttemptResult{outcome: unlockOutcomeUnlocked}, nil
 		case fvcore.StatusLocked:
@@ -1164,4 +1215,49 @@ func unlockDeviceWithRetry(ctx context.Context, out io.Writer, client daemonSSHC
 			return unlockAttemptResult{outcome: unlockOutcomeExhausted, lastError: res.Error}, nil
 		}
 	}
+}
+
+// continuePastUnlockError reports whether err, returned for one device of a
+// multi-device unlock, leaves the remaining devices safe to attempt. Only a
+// host-key mismatch qualifies: it is specific to that device's pinned key.
+func continuePastUnlockError(err error, selected int) bool {
+	return selected > 1 && errors.Is(err, fvcore.ErrHostKeyMismatch)
+}
+
+const (
+	// statusProbeTimeout bounds one password-free status probe.
+	statusProbeTimeout = 15 * time.Second
+	// statusProbeConcurrency is how many targets status probes at once.
+	statusProbeConcurrency = 8
+)
+
+// statusProbe is the result of one password-free probe.
+type statusProbe struct {
+	status    fvcore.DeviceStatus
+	err       error
+	checkedAt time.Time
+}
+
+// probeStatuses runs the password-free status probe against every target, at
+// most concurrency at a time, and returns the results in target order. It
+// sends no credential.
+func probeStatuses(ctx context.Context, checker fvcore.StatusChecker, targets []config.Device, timeout time.Duration, concurrency int) []statusProbe {
+	results := make([]statusProbe, len(targets))
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	slots := make(chan struct{}, concurrency)
+	var wait sync.WaitGroup
+	for i, target := range targets {
+		wait.Add(1)
+		slots <- struct{}{}
+		go func(i int, target config.Device) {
+			defer wait.Done()
+			defer func() { <-slots }()
+			status, _, err := fvcore.CheckStatus(ctx, checker, deviceEndpoint(target), target.User, timeout)
+			results[i] = statusProbe{status: status, err: err, checkedAt: time.Now().UTC()}
+		}(i, target)
+	}
+	wait.Wait()
+	return results
 }

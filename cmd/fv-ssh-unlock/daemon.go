@@ -269,6 +269,7 @@ func runDaemon(ctx context.Context, output io.Writer, opts daemonOptions) (retur
 	if err != nil {
 		return err
 	}
+	warnAutoUnlockWithoutIdentity(logger, os.Stderr, opts.once, autoUnlockDeviceNames(configured), len(client.Signers))
 	adapter := newDaemonAdapter(client, configured, opts.probeTimeout, opts.unlockTimeout)
 	monitorOpts := monitor.DefaultOptions()
 	monitorOpts.PollInterval = opts.pollInterval
@@ -401,6 +402,43 @@ func runDaemon(ctx context.Context, output io.Writer, opts daemonOptions) (retur
 		return componentErr
 	}
 	return shutdownErr
+}
+
+// autoUnlockDeviceNames returns the configured devices with automatic unlock
+// enabled, in configuration order.
+func autoUnlockDeviceNames(configured []config.Device) []string {
+	var names []string
+	for _, device := range configured {
+		if device.AutoUnlock {
+			names = append(names, device.Name)
+		}
+	}
+	return names
+}
+
+const missingIdentityWarning = "no SSH identity is loaded, so the daemon cannot prove that normal macOS returned after an unlock: " +
+	"each automatic-unlock device will be unlocked at most once, and a later restart will not be unlocked. " +
+	"Supply a key the Macs authorize with --identity or ssh-agent"
+
+// warnAutoUnlockWithoutIdentity reports the one configuration in which
+// automatic unlock silently stops after its first use. A lock episode closes
+// only on a booted observation, and booted is proved only by public-key
+// authentication; with no identity the first episode never closes, so the
+// next FileVault lock gets no attempt. The daemon cannot tell whether a loaded
+// identity is authorized on the Mac, so it warns only when none loaded at all.
+//
+// One-pass mode prints a JSON snapshot on its output, so the warning goes to
+// stderr there instead of the log stream.
+func warnAutoUnlockWithoutIdentity(logger *slog.Logger, stderr io.Writer, once bool, autoUnlock []string, identities int) bool {
+	if identities > 0 || len(autoUnlock) == 0 {
+		return false
+	}
+	if once {
+		terminalWritef(stderr, "warning: %s (devices: %s)\n", missingIdentityWarning, terminalSafeInline(strings.Join(autoUnlock, ", ")))
+		return true
+	}
+	logger.Warn(missingIdentityWarning, "event", "daemon.identity_missing", "devices", strings.Join(autoUnlock, ","))
+	return true
 }
 
 func newDaemonLogger(output io.Writer, opts daemonOptions) *slog.Logger {

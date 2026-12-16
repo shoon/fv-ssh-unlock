@@ -194,6 +194,13 @@ docker secret create macos-ssh-identity \
   /secure/input/path/macos-ssh-identity
 ```
 
+The verification key only has to complete an SSH login; it never needs a
+shell. After `ssh-copy-id`, edit `~/.ssh/authorized_keys` on each Mac and put
+`restrict,command="/usr/bin/true"` in front of that key, so the line reads
+`restrict,command="/usr/bin/true" ssh-ed25519 AAAA...`. A copy of the private
+key then proves that macOS is booted and can do nothing else: no shell, no
+port forwarding, and no file transfer.
+
 Protect or remove the temporary private-key input after the Swarm secret is
 created. A password-manager CLI can replace `systemd-ask-password`; it must
 write only the intended password and a normal line ending.
@@ -446,6 +453,10 @@ sudo systemd-creds encrypt --name=macos-ssh-identity \
   ./macos-ssh-identity \
   /etc/credstore.encrypted/macos-ssh-identity.cred
 ```
+
+Restrict the key on each Mac as described under
+[Docker Swarm](#docker-swarm): prefix it in `~/.ssh/authorized_keys` with
+`restrict,command="/usr/bin/true"`.
 
 Protect or remove the temporary cleartext private key after independently
 confirming that the encrypted credential can start the service. Repeat the

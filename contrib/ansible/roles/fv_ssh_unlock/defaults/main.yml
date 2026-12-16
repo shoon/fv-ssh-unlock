@@ -4,6 +4,11 @@
 # This default matches an extracted GoReleaser archive. Override it with
 # "{{ playbook_dir }}/../../dist/fv-ssh-unlock" in a source checkout.
 fv_ssh_unlock_binary_source: "{{ playbook_dir }}/../../fv-ssh-unlock"
+# Required: the SHA-256 (64 lowercase hex characters) of the binary above. The
+# role refuses to install a binary that does not match. Take it from the
+# release's Cosign-verified checksums file, or from `shasum -a 256` of your own
+# build.
+fv_ssh_unlock_binary_sha256: ""
 fv_ssh_unlock_binary_path: /usr/local/bin/fv-ssh-unlock
 fv_ssh_unlock_unit_source: "{{ playbook_dir }}/../../deploy/systemd/fv-ssh-unlock.service"
 fv_ssh_unlock_service_user: fv-ssh-unlock
