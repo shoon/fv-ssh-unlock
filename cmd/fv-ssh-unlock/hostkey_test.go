@@ -57,8 +57,54 @@ func TestHostKeyUnknownFailsClosed(t *testing.T) {
 }
 
 func TestNewSSHClientRejectsConflictingHostKeyFlags(t *testing.T) {
-	if _, err := newSSHClient(false, true, true, nil, 0); err == nil {
+	fingerprint := ssh.FingerprintSHA256(testPublicKey(t))
+	if _, err := newSSHClient(false, true, fingerprint, nil, 0); err == nil {
 		t.Fatal("expected conflicting host-key flags to be rejected")
+	}
+}
+
+func TestAcceptNewHostKeyRequiresACompleteFingerprint(t *testing.T) {
+	valid := ssh.FingerprintSHA256(testPublicKey(t))
+	if err := validateHostKeyFingerprint(valid); err != nil {
+		t.Fatalf("valid fingerprint rejected: %v", err)
+	}
+	for _, bad := range []string{"", "true", "my-mac", "SHA256:", valid[:20], valid + "A", "MD5:" + valid[7:], "sha256:" + valid[7:]} {
+		if err := validateHostKeyFingerprint(bad); err == nil {
+			t.Errorf("fingerprint %q was accepted", bad)
+		}
+		if bad == "" {
+			continue
+		}
+		if _, err := newSSHClient(false, false, bad, nil, 0); err == nil {
+			t.Errorf("newSSHClient accepted fingerprint %q", bad)
+		}
+	}
+}
+
+// Enrollment through the client used by status records only the key whose
+// fingerprint the operator supplied: a different key presented on the
+// enrolling connection is refused and nothing is written.
+func TestAcceptNewHostKeyPinsOnlyTheStatedFingerprint(t *testing.T) {
+	path := privateKnownHostsTestPath(t)
+	verified := testPublicKey(t)
+	presented := testPublicKey(t)
+	callback, err := hostKeyCallbackExpected(path, true, ssh.FingerprintSHA256(verified))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = callback("host.example:22", &net.TCPAddr{}, presented)
+	if !errors.Is(err, fvcore.ErrHostKeyMismatch) {
+		t.Fatalf("a key other than the stated one must be refused: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 0 {
+		t.Fatal("a refused key was recorded")
+	}
+	if err := callback("host.example:22", &net.TCPAddr{}, verified); err != nil {
+		t.Fatalf("the stated key must be enrolled: %v", err)
 	}
 }
 

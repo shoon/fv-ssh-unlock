@@ -267,9 +267,13 @@ func probeScanEndpoint(parent context.Context, endpoint string, user string, tim
 		User:          user,
 		ClientVersion: "SSH-2.0-fv-ssh-unlock_scan",
 		Auth: []ssh.AuthMethod{ssh.KeyboardInteractive(func(_, instruction string, questions []string, echos []bool) ([]string, error) {
-			trace.add(instruction)
+			if err := trace.add(instruction); err != nil {
+				return nil, err
+			}
 			for _, question := range questions {
-				trace.add(question)
+				if err := trace.add(question); err != nil {
+					return nil, err
+				}
 			}
 			if len(questions) == 1 && len(echos) == 1 && !echos[0] && strings.EqualFold(strings.TrimSpace(questions[0]), "Password:") {
 				trace.passwordPrompt = true
@@ -284,8 +288,7 @@ func probeScanEndpoint(parent context.Context, endpoint string, user string, tim
 			return nil
 		},
 		BannerCallback: func(message string) error {
-			trace.add(message)
-			return nil
+			return trace.add(message)
 		},
 		Timeout: timeout,
 	}
@@ -320,12 +323,23 @@ type scanAuthTrace struct {
 	passwordPrompt bool
 }
 
-func (t *scanAuthTrace) add(value string) {
+// add records text from an unauthenticated scan target and returns
+// fvcore.ErrCapturedTextLimit once the target has sent more than is kept, so
+// the probe ends instead of reading banners until its deadline.
+func (t *scanAuthTrace) add(value string) error {
 	if value == "" {
-		return
+		return nil
+	}
+	room := fvcore.MaxCapturedText - t.Len()
+	if len(value)+1 > room {
+		if room > 0 {
+			_, _ = t.WriteString(value[:room])
+		}
+		return fvcore.ErrCapturedTextLimit
 	}
 	_, _ = t.WriteString(value)
 	_ = t.WriteByte('\n')
+	return nil
 }
 
 // identificationCaptureConn records the plaintext SSH identification line

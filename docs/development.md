@@ -121,7 +121,7 @@ In a second terminal:
 ```bash
 fv-ssh-unlock config add mock --host 127.0.0.1 --port 2222 --user test
 fv-ssh-unlock status mock
-fv-ssh-unlock status mock --accept-new-host-key
+fv-ssh-unlock status mock --accept-new-host-key 'SHA256:VALUE_PRINTED_BY_THE_PREVIOUS_COMMAND'
 FV_UNLOCK_PASSWORD_MOCK='test-only-secret' fv-ssh-unlock unlock mock --no-verify
 ```
 

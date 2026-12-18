@@ -700,3 +700,55 @@ func mustJSON(t *testing.T, value any) string {
 	}
 	return string(data)
 }
+
+// One hostname advertising an unbounded number of addresses and names must not
+// grow a candidate without limit: the store has a size cap, and an inbox past
+// it can no longer be saved.
+func TestCandidateEndpointsAndLabelsAreBounded(t *testing.T) {
+	clock := newTestClock()
+	path := filepath.Join(t.TempDir(), "state", "candidates.json")
+	inbox, err := Open(path, Options{Clock: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const flood = 30000
+	batch := make([]Observation, 0, 1000)
+	var id string
+	for i := 0; i < flood; i++ {
+		batch = append(batch, Observation{
+			Source: "bonjour", Hostname: "flood.local",
+			Name:    fmt.Sprintf("flood-%d", i),
+			Address: fmt.Sprintf("10.%d.%d.%d", i>>16&0xff, i>>8&0xff, i&0xff),
+		})
+		if len(batch) == cap(batch) || i == flood-1 {
+			clock.Advance(time.Second)
+			results, err := inbox.IngestMany(batch)
+			if err != nil {
+				t.Fatalf("round ending at observation %d failed: %v", i, err)
+			}
+			id = results[len(results)-1].Candidate.ID
+			batch = batch[:0]
+		}
+	}
+	snapshot := inbox.Snapshot()
+	if len(snapshot.Candidates) != 1 || snapshot.Candidates[0].ID != id {
+		t.Fatalf("flood produced %d candidates", len(snapshot.Candidates))
+	}
+	candidate := snapshot.Candidates[0]
+	if len(candidate.Endpoints) != MaxCandidateEndpoints || len(candidate.Names) != MaxCandidateNames || len(candidate.Hostnames) != 1 {
+		t.Fatalf("candidate holds %d endpoints, %d names, %d hostnames", len(candidate.Endpoints), len(candidate.Names), len(candidate.Hostnames))
+	}
+	// The most recently seen endpoints are the ones kept.
+	last := flood - 1
+	newest := fmt.Sprintf("10.%d.%d.%d", last>>16&0xff, last>>8&0xff, last&0xff)
+	if !hasEndpoint(candidate.Endpoints, newest, 22) || hasEndpoint(candidate.Endpoints, "10.0.0.0", 22) {
+		t.Fatalf("endpoint eviction did not keep the most recent: %+v", candidate.Endpoints)
+	}
+	// A genuine observation still saves after the flood.
+	if _, err := inbox.Ingest(Observation{Source: "bonjour", Hostname: "m4alpha.local", Address: "192.0.2.10"}); err != nil {
+		t.Fatalf("legitimate observation failed after the flood: %v", err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() > 64<<10 {
+		t.Fatalf("store after the flood: size=%v err=%v", info, err)
+	}
+}

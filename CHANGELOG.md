@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - `unlock` and `status` can find a Mac whose address changed. A target with
@@ -18,6 +20,13 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- `status --accept-new-host-key` now takes the SHA256 fingerprint you verified
+  on the Mac (`--accept-new-host-key SHA256:...`) and enrolls only that key.
+  The flag used to take no value and pinned whichever key the host presented
+  on that run. Scripts that pass the bare flag must add the fingerprint.
+- The TUI shows only an abbreviated candidate fingerprint before asking for
+  the fingerprint read on the Mac, so the expected value cannot be copied back
+  into its own verification prompt.
 - `status` probes its targets a few at a time, so several unreachable Macs no
   longer each cost a full timeout in turn. `--verbose` stays sequential.
 - `unlock` with several devices continues past a device whose host key does
@@ -30,6 +39,23 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A connection that ends after the password was sent, before the server
+  answered, is now reported as an unacknowledged outcome and verified without
+  resubmission, as the security documentation describes. It was reported as an
+  incorrect password, which stopped `unlock` regardless of `--retry-attempts`
+  and made the daemon record a credential failure that needed an operator to
+  clear. Only an authentication failure or a repeated password prompt from the
+  server now counts as a rejected password.
+- `status` and the daemon report `locked` only for the complete FileVault
+  locked explanation, as `scan` already did. A booted Mac whose own SSH banner
+  contained "system is locked" was classified as locked.
+- The candidate inbox keeps at most 32 endpoints and 8 names and hostnames per
+  candidate. A host advertising thousands of addresses under one hostname
+  could grow the inbox past its size limit, after which discovery rounds and
+  ignore, restore, and verify could not be saved.
+- Banner and instruction text kept from one connection is limited to 16 KiB,
+  and a server that sends more ends the probe. A host in a scanned range could
+  keep sending banners until the connection deadline.
 - The previously unused `mac_address` field now accepts a comma-separated list
   and is used as a locate hint.
 - The daemon warns at startup (`daemon.identity_missing`) when automatic

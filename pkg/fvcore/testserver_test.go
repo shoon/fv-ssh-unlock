@@ -27,6 +27,7 @@ type testServer struct {
 	gotPasswordAuth []string // passwords received through SSH password auth
 	kbdCount        int
 	pubkeyAttempts  int
+	conns           map[string]net.Conn
 }
 
 type testServerConfig struct {
@@ -43,6 +44,9 @@ type testServerConfig struct {
 	// repeatPrompt makes the server issue a second hidden Password: challenge
 	// after receiving the first answer. The client must refuse the replay.
 	repeatPrompt bool
+	// dropAfterPassword closes the TCP connection as soon as the password
+	// answer arrives, before any success or failure response is sent.
+	dropAfterPassword bool
 	// preAuthBanner is sent before authentication starts.
 	preAuthBanner string
 	// noBanner suppresses the banner, modelling a booted sshd that prompts for
@@ -68,7 +72,7 @@ func startTestServer(t *testing.T, cfg testServerConfig) *testServer {
 		cfg.password = "correct-horse"
 	}
 	if cfg.banner == "" {
-		cfg.banner = "This system is locked. Enter your password."
+		cfg.banner = "This system is locked. To unlock it, use a local\r\naccount name and password. Once successfully\r\nunlocked, you will be able to connect normally."
 	}
 	if cfg.successMsg == "" {
 		cfg.successMsg = "System successfully unlocked.\r\nYou may now use SSH to authenticate normally.\r\n"
@@ -83,7 +87,7 @@ func startTestServer(t *testing.T, cfg testServerConfig) *testServer {
 		t.Fatalf("signer: %v", err)
 	}
 
-	ts := &testServer{hostKey: signer.PublicKey()}
+	ts := &testServer{hostKey: signer.PublicKey(), conns: map[string]net.Conn{}}
 
 	sc := &ssh.ServerConfig{
 		ServerVersion:  "SSH-2.0-OpenSSH_10.0",
@@ -136,7 +140,14 @@ func startTestServer(t *testing.T, cfg testServerConfig) *testServer {
 			}
 			ts.mu.Lock()
 			ts.gotPass = append(ts.gotPass, answers...)
+			raw := ts.conns[conn.RemoteAddr().String()]
 			ts.mu.Unlock()
+			if cfg.dropAfterPassword {
+				if raw != nil {
+					_ = raw.Close()
+				}
+				return nil, fmt.Errorf("connection dropped")
+			}
 			if cfg.repeatPrompt {
 				if _, err := challenge("", "", []string{"Password: "}, []bool{false}); err != nil {
 					return nil, err
@@ -168,6 +179,9 @@ func startTestServer(t *testing.T, cfg testServerConfig) *testServer {
 			if err != nil {
 				return
 			}
+			ts.mu.Lock()
+			ts.conns[conn.RemoteAddr().String()] = conn
+			ts.mu.Unlock()
 			go func(c net.Conn) {
 				defer func() { _ = c.Close() }()
 				sshConn, chans, reqs, err := ssh.NewServerConn(c, sc)
