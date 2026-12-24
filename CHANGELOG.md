@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Changed
+
+- Updated `golang.org/x/crypto` to v0.62.0, `golang.org/x/net` to v0.65.0, and
+  `golang.org/x/term` to v0.49.0.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
